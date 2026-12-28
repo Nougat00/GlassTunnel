@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlassTunnel</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><h1>GlassTunnel</h1><span id="status" role="status"></span></header>
+<section><h2 data-t="VPN profiles"></h2><div id="profiles"></div><p id="empty" data-t="Add a WireGuard or AmneziaWG configuration file to get started." hidden></p></section>
+<nav><button id="connect" hidden></button><button id="networks" data-t="Networks" hidden></button><button id="add" data-t="Add profile"></button><button id="delete" data-t="Delete" hidden></button><button id="retry" data-t="Refresh"></button></nav>
+<p id="notice" role="alert"></p></main>
+<div id="shade" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><h2 id="title"></h2><p id="detail"></p><strong id="url" dir="ltr"></strong><input id="list" type="text" dir="ltr" autocomplete="off" aria-labelledby="title" hidden><p id="problem" role="alert"></p><footer><button id="cancel"></button><button id="confirm"></button></footer></section></div>
+<script src="i18n.js"></script><script src="app.js"></script></body></html>
