@@ -1,0 +1,28 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: python3 build.py --test
+      - run: node tests/service.cjs
+      - run: npm install --no-save --no-package-lock jsdom@24 && node tests/app.cjs
+      - run: sh tests/linux.sh
+      - run: python3 build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glasstunnel-ipk
+          path: dist/*.ipk

@@ -2,3 +2,4 @@
 /runtime/
 /app/i18n.js
 .DS_Store
+node_modules/

@@ -457,9 +457,24 @@ func TestController(t *testing.T) {
 	syscall.Kill(pid, syscall.SIGKILL)
 	time.Sleep(200 * time.Millisecond)
 	expect(t, "killed", "R")
-	fine(t)
+	os.Remove(bootFile)
+	// Started by a service that has a connection open, as Luna's does.
+	theirs, ours, e := os.Pipe()
+	must(t, e)
+	starter := exec.Command(program, "status")
+	starter.ExtraFiles = []*os.File{ours}
+	must(t, starter.Run())
+	ours.Close()
+	theirs.SetReadDeadline(time.Now().Add(time.Second))
+	if _, e := theirs.Read(make([]byte, 1)); e != io.EOF {
+		t.Fatal("the controller keeps the service's connection open: ", e)
+	}
+	theirs.Close()
 	time.Sleep(200 * time.Millisecond)
 	expect(t, "started again", "A")
+	if read(bootFile) != strings.TrimSpace(bootScript) {
+		t.Fatal("the boot script is not back")
+	}
 	fine(t, "disconnect")
 	fine(t, "assign", "app.b", "")
 	expect(t, "nothing chosen", "R")

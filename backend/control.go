@@ -485,6 +485,10 @@ func serve() error {
 		}
 	}()
 	c.choices = readChoices()
+	// The boot script goes with an uninstalled app, the choices stay.
+	if c.choices.any() {
+		c.keep()
+	}
 	c.Lock()
 	c.follow()
 	c.want()

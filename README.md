@@ -29,7 +29,7 @@ If your TV's network has the same addresses as the server's, enter the server's 
 ## Good to know
 
 - With networks filled in, the profile's DNS servers are not used, so give apps your server's address as a number.
-- At its first start, GlassTunnel asks Homebrew Channel to let its service run as root, which setting up a VPN needs.
+- At its first start, GlassTunnel asks Homebrew Channel to let its service run as root, which setting up a VPN needs. An update takes that away, so open GlassTunnel once after each.
 - Scripts in a profile (`PostUp` and the like), `Table`, `SaveConfig` and `FwMark` are refused.
 - Profiles are kept in `/var/lib/webosbrew/glasstunnel/profiles`, readable by root only. Profiles of Koster, which GlassTunnel grew out of, are copied at the first start and left where they are.
 - The profile you connect stays chosen after a restart. Disconnecting puts the routes and DNS back, and so does standby until the TV wakes.
@@ -85,6 +85,10 @@ Over SSH, the controller takes `status`, `connect ID`, `disconnect`, `assign APP
 ```sh
 /media/developer/apps/usr/palm/services/io.github.nougat00.glasstunnel.service/runtime/glasstunnel status
 ```
+
+## Contributing
+
+GlassTunnel is free and open source, and help is welcome: see [CONTRIBUTING](CONTRIBUTING.md).
 
 ## Licences
 

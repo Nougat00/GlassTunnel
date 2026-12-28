@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -187,7 +188,25 @@ func native() {
 		syscall.Exec(filepath.Join(filepath.Dir(self), "arm64", filepath.Base(self)), os.Args, os.Environ())
 	}
 }
+
+// ownFiles closes what whoever started this left open. The Luna service's
+// connection to the TV's bus is one: while the controller holds it, the bus takes
+// a service that has closed for a running one, and requests to it wait for ever.
+func ownFiles() {
+	files, _ := os.ReadDir("/proc/self/fd")
+	for _, f := range files {
+		n, e := strconv.Atoi(f.Name())
+		if e != nil || n < 3 {
+			continue
+		}
+		// Go's own all have this flag.
+		if flags, e := unix.FcntlInt(uintptr(n), unix.F_GETFD, 0); e == nil && flags&unix.FD_CLOEXEC == 0 {
+			unix.Close(n)
+		}
+	}
+}
 func main() {
+	ownFiles()
 	native()
 	syscall.Umask(0077)
 	arg := func(i int) string {
