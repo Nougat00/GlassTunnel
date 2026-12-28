@@ -213,18 +213,48 @@ func run1(t testing.TB, stdin string, args ...string) result {
 	return r
 }
 
-// apps is Glasshouse's request, and how long it took.
-func apps(t testing.TB, front string, use, ready []string) time.Duration {
+// The TV's own part: a luna-send that says what the test writes in these files.
+const (
+	frontFile = "/tmp/getForegroundAppInfo"
+	powerFile = "/tmp/getPowerState"
+)
+
+func standIn(t testing.TB) {
+	t.Helper()
+	must(t, os.MkdirAll(bootDir, 0755))
+	must(t, os.WriteFile(lunaSend, []byte("#!/bin/sh\nexec tail -n 1 -f /tmp/${2##*/}\n"), 0755))
+	say(t, powerFile, `{"state": "Active", "returnValue": true}`)
+	say(t, frontFile, `{"appId": "", "returnValue": true}`)
+}
+func say(t testing.TB, file, line string) {
+	t.Helper()
+	f, e := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	must(t, e)
+	_, e = f.WriteString(line + "\n")
+	must(t, e)
+	must(t, f.Close())
+}
+
+// bring opens an app as a launcher does: its VPN first, and then the app. It
+// returns how long the VPN took.
+func bring(t testing.TB, app string) time.Duration {
 	t.Helper()
 	at := time.Now()
-	r, e := ask(request{Do: "apps", Front: front, Use: use, Ready: ready})
+	r, e := ask(request{Do: "prepare", App: app, Wait: 3000})
 	if e != nil || r["error"] != nil {
 		t.Fatal(e, r)
 	}
 	took := time.Since(at)
-	_, e = ask(request{Do: "wait", ID: front, Wait: 3000})
-	must(t, e)
+	show(t, app)
 	return took
+}
+
+// show has the TV say that an app is in front.
+func show(t testing.TB, app string) {
+	t.Helper()
+	say(t, frontFile, `{"appId": "`+app+`", "returnValue": true}`)
+	// The stand-in's tail looks once a second.
+	time.Sleep(1200 * time.Millisecond)
 }
 func stateOf(t testing.TB, id string) string {
 	t.Helper()
@@ -302,6 +332,7 @@ func conf(role, ips string) string {
 
 func TestController(t *testing.T) {
 	internet(t)
+	standIn(t)
 	before := read(resolvConf)
 	must(t, os.MkdirAll(koster, 0700))
 	// Koster's own profile, copied at the first run and left in place.
@@ -319,10 +350,13 @@ func TestController(t *testing.T) {
 	expect(t, "no VPN", "R")
 
 	// Ready is not used.
-	both := []string{"A", "B"}
-	apps(t, "", nil, both)
+	fine(t, "assign", "app.a", "A")
+	fine(t, "assign", "app.b", "B")
+	if read(bootFile) != strings.TrimSpace(bootScript) {
+		t.Fatal("not started with the TV")
+	}
 	expect(t, "ready", "R")
-	for _, id := range both {
+	for _, id := range []string{"A", "B"} {
 		for until := time.Now().Add(3 * time.Second); stateOf(t, id) != "ready"; time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(until) {
 				t.Fatal(id, " is ", stateOf(t, id))
@@ -331,19 +365,20 @@ func TestController(t *testing.T) {
 	}
 	plain := open(t)
 
-	took := apps(t, "A", nil, both)
+	took := bring(t, "app.a")
 	expect(t, "A in front", "A")
 	if at := time.Now(); echo(plain) == nil || time.Since(at) > time.Second {
 		t.Fatal("a connection from before the VPN is not ended at once")
 	}
 	a := open(t)
-	took2 := apps(t, "B", nil, both)
+	took2 := bring(t, "app.b")
 	expect(t, "B in front", "B")
 	b := open(t)
 	if e := echo(a); e != nil {
 		t.Fatal("A's connection did not stay with A: ", e)
 	}
-	apps(t, "A", nil, both)
+	// Opened with the TV's own Home, which asks for nothing first.
+	show(t, "app.a")
 	expect(t, "A again", "A")
 	if e := echo(b); e != nil {
 		t.Fatal("B's connection did not stay with B: ", e)
@@ -355,60 +390,93 @@ func TestController(t *testing.T) {
 	if took > 100*time.Millisecond || took2 > 100*time.Millisecond {
 		t.Fatal("slow")
 	}
-	apps(t, "", nil, both)
+	speed(t)
+	show(t, "com.webos.app.home")
+	expect(t, "on the way through Home", "A")
+	show(t, "app.other")
 	expect(t, "left", "R")
 	if at := time.Now(); echo(a) == nil || time.Since(at) > time.Second {
 		t.Fatal("a connection over a VPN no longer used is not ended at once")
 	}
-	apps(t, "A", nil, both)
-	speed(t)
+
+	// In standby there is no tunnel, and on waking the app in front has its own.
+	show(t, "app.b")
+	say(t, powerFile, `{"state": "Active Standby", "returnValue": true}`)
+	time.Sleep(1200 * time.Millisecond)
+	if _, e := net.InterfaceByName(iface + "0"); e == nil {
+		t.Fatal("up in standby")
+	}
+	expect(t, "standby", "R")
+	say(t, powerFile, `{"state": "Active", "returnValue": true}`)
+	time.Sleep(1200 * time.Millisecond)
+	expect(t, "awake", "B")
 
 	// One for a home network beside one for everything.
-	apps(t, "B", nil, []string{"B"})
+	fine(t, "assign", "app.a", "")
+	time.Sleep(50 * time.Millisecond)
 	fine(t, "networks", "L", "192.168.50.0/24, 192.168.41.9")
-	apps(t, "B", []string{"L"}, []string{"L", "B"})
-	expect(t, "B beside a home network", "B")
-	c, e := net.DialTimeout("tcp", "192.168.50.1:80", time.Second)
-	if e == nil {
-		t.Fatal("no web server there, yet connected")
-	}
-	if !strings.Contains(e.Error(), "refused") {
-		t.Fatal("the home network is out of reach: ", e, c)
-	}
-	apps(t, "", []string{"L"}, []string{"L", "B"})
+	fine(t, "assign", "app.l", "L")
+	bring(t, "app.l")
 	expect(t, "only a home network", "R")
+	home := func(what string) {
+		t.Helper()
+		// No web server there: it is reached where it refuses.
+		if _, e := net.DialTimeout("tcp", "192.168.50.1:80", time.Second); e == nil || !strings.Contains(e.Error(), "refused") {
+			t.Fatal(what, ": the home network is out of reach: ", e)
+		}
+	}
+	home("in front")
+	bring(t, "app.b")
+	expect(t, "B beside a home network", "B")
+	home("left")
 	if r := run1(t, "", "networks", "L", "192.168.41.0/24"); r["arg"] != "192.168.41.0/24" || !strings.HasPrefix(r["key"].(string), "The TV's own network") {
 		t.Fatal("the TV's own network: ", r)
 	}
+	if r, _ := ask(request{Do: "networks", ID: "L", Value: "192.168.41.0/24", Lang: "de"}); !strings.Contains(r["error"].(string), "192.168.41.0/24") || strings.HasPrefix(r["error"].(string), "The TV") {
+		t.Fatal("in German: ", r)
+	}
+	fine(t, "assign", "app.l", "")
 
-	// By hand, under the apps' own.
-	apps(t, "", nil, nil)
+	// The one for everything else, under the apps' own.
 	// L has A's keys, and a server takes no second greeting under one key within 20 ms.
 	time.Sleep(50 * time.Millisecond)
+	show(t, "app.other")
 	fine(t, "connect", "A")
 	expect(t, "by hand", "A")
 	if s := fine(t); s["active"] != "A" || s["answered"] != true {
 		t.Fatal(s)
 	}
-	apps(t, "B", nil, []string{"B"})
+	bring(t, "app.b")
 	expect(t, "an app over it", "B")
-	apps(t, "", nil, []string{"B"})
+	show(t, "app.other")
 	expect(t, "back", "A")
 
-	// A controller that is killed leaves the TV with its own network.
+	// A controller that is killed leaves the TV with its own network, and the
+	// next one goes on where it was.
 	pid := controller(t)
 	syscall.Kill(pid, syscall.SIGKILL)
 	time.Sleep(200 * time.Millisecond)
 	expect(t, "killed", "R")
-	fine(t, "connect", "A")
+	fine(t)
+	time.Sleep(200 * time.Millisecond)
 	expect(t, "started again", "A")
 	fine(t, "disconnect")
-	expect(t, "disconnected", "R")
+	fine(t, "assign", "app.b", "")
+	expect(t, "nothing chosen", "R")
 	if read(resolvConf) != before {
 		t.Fatal("DNS: ", read(resolvConf))
 	}
 	if _, e := net.InterfaceByName(iface + "0"); e == nil {
 		t.Fatal("left up")
+	}
+	if _, e := os.Stat(bootFile); e == nil {
+		t.Fatal("still started with the TV")
+	}
+	// Those of the killed one are over too, though nothing here clears them away.
+	for _, pid := range strings.Fields(output("pidof", "tail")) {
+		if s := read("/proc/" + pid + "/status"); s != "" && !strings.Contains(s, "zombie") {
+			t.Fatal("still following the TV: ", s)
+		}
 	}
 
 	if r := run1(t, "", "connect", "gone"); r["key"] != notFound {
@@ -425,8 +493,12 @@ func TestController(t *testing.T) {
 	if s := fmt.Sprint(fine(t)["profiles"]); !strings.Contains(s, "name:Films") || strings.Contains(s, "PrivateKey") {
 		t.Fatal(s)
 	}
-	apps(t, "B", nil, []string{"B"})
-	fine(t, "delete", "B")
+	fine(t, "assign", "app.b", "B")
+	bring(t, "app.b")
+	expect(t, "B before it is deleted", "B")
+	if n := len(fine(t, "delete", "B")["apps"].(map[string]interface{})); n != 0 {
+		t.Fatal("an app has a deleted profile")
+	}
 	expect(t, "deleted while used", "R")
 	syscall.Kill(controller(t), syscall.SIGTERM)
 	time.Sleep(500 * time.Millisecond)
@@ -434,6 +506,10 @@ func TestController(t *testing.T) {
 	if strings.Contains(string(out), chain) {
 		t.Fatal("firewall: ", string(out))
 	}
+}
+func output(program string, args ...string) string {
+	b, _ := exec.Command(program, args...).Output()
+	return string(b)
 }
 func controller(t testing.TB) int {
 	all, _ := os.ReadDir("/proc")
@@ -471,11 +547,13 @@ func speed(t *testing.T) {
 
 func upload(t *testing.T) {
 	page := fine(t, "upload")
-	send := func(networks string) (int, string) {
+	send := func(networks string, files ...string) (int, string) {
 		var body bytes.Buffer
 		w := multipart.NewWriter(&body)
-		f, _ := w.CreateFormFile("profile", "New <b>.conf")
-		io.WriteString(f, conf("A", "0.0.0.0/0"))
+		for _, name := range files {
+			f, _ := w.CreateFormFile("profile", name)
+			io.WriteString(f, conf("A", "0.0.0.0/0"))
+		}
 		w.WriteField("networks", networks)
 		w.Close()
 		req, _ := http.NewRequest("POST", page["url"].(string), &body)
@@ -487,13 +565,21 @@ func upload(t *testing.T) {
 		text, _ := io.ReadAll(r.Body)
 		return r.StatusCode, string(text)
 	}
-	if code, text := send("<script>"); code != 400 || strings.Contains(text, "<script>") || !strings.Contains(text, `lang="pl"`) {
+	if code, text := send("<script>", "New.conf"); code != 400 || strings.Contains(text, "<script>") || !strings.Contains(text, `lang="pl"`) {
 		t.Fatal("a bad network: ", code, text)
 	}
-	if code, text := send("10.9.0.0/16"); code != 200 || strings.Contains(text, "<form") {
+	// One that is refused keeps neither the others out nor the page closed.
+	if code, text := send("", "First.conf", "notes.txt"); code != 400 || !strings.Contains(text, "notes.txt: ") || !strings.Contains(text, "Dodano: First") || !strings.Contains(text, "<form") {
+		t.Fatal("one of two: ", code, text)
+	}
+	if code, text := send("10.9.0.0/16", "New <b>.conf", "Other.conf"); code != 200 || strings.Contains(text, "<form") || strings.Contains(text, "<b>") {
 		t.Fatal("upload: ", code, text)
 	}
-	if fine(t, "status")["uploaded"] != page["session"] {
+	s := fine(t, "status")
+	if s["uploaded"] != page["session"] {
 		t.Fatal("the app is not told")
+	}
+	if names := fmt.Sprint(s["profiles"]); !strings.Contains(names, "name:First") || !strings.Contains(names, "name:New <b>") || !strings.Contains(names, "name:Other") {
+		t.Fatal(names)
 	}
 }

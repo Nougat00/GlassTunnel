@@ -38,13 +38,20 @@ type request struct {
 	// add
 	Name string `json:"name"`
 	Conf string `json:"conf"`
-	// apps: which profiles to have up, which of them to use, and the one of the
-	// app in front, which comes first.
-	Ready []string `json:"ready"`
-	Use   []string `json:"use"`
-	Front string   `json:"front"`
-	// wait: how many milliseconds to give a profile's server to answer.
+	// assign and prepare; the profile for assign is ID.
+	App string `json:"app"`
+	// prepare: how many milliseconds to give the profile's server to answer.
 	Wait int `json:"wait"`
+	// The language errors are wanted in, for a program without translations.
+	Lang string `json:"lang"`
+}
+
+// need is what is needed at the moment: the profiles to have up, those of them
+// to use, the one of the app in front, which comes first, and the one for
+// everything else.
+type need struct {
+	Ready, Use  []string
+	Front, Rest string
 }
 
 type control struct {
@@ -53,14 +60,20 @@ type control struct {
 	// Those that traffic is sent to, and how.
 	used    []*tunnel
 	have    routes
-	problem map[string]string
-	// The profile the owner connected in GlassTunnel, and what the apps need.
-	own   string
-	apps  request
+	problem map[string]error
+	// What was chosen, what the TV is doing, and what follows from the two.
+	choices choices
+	front   front
+	asleep  bool
+	apps    need
+	// Stops following the TV; nil while it is not followed.
+	deaf  func()
 	stop  func()
 	page  *page
 	taken string
 	last  time.Time
+	// The program was replaced while it ran.
+	updated bool
 	// The TV's own network interface, and whether the firewall is behind.
 	device string
 	wall   chan []*tunnel
@@ -78,7 +91,7 @@ func (c *control) get(id string) *tunnel {
 // using is the profiles to send traffic to, the most wanted first.
 func (c *control) using() []string {
 	ids := []string{}
-	for _, id := range append([]string{c.apps.Front, c.own}, c.apps.Use...) {
+	for _, id := range append([]string{c.apps.Front, c.apps.Rest}, c.apps.Use...) {
 		if id != "" && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
@@ -106,10 +119,7 @@ func (c *control) settle() error {
 		}
 		t, e := up(id, c.device, numbers, taken)
 		if e != nil {
-			c.problem[id] = e.Error()
-			if f, ok := e.(profile.Fail); ok {
-				c.problem[id] = f.Key
-			}
+			c.problem[id] = e
 			if id == want[0] {
 				first = e
 			}
@@ -164,7 +174,7 @@ func (c *control) settle() error {
 		order = append(order, t)
 		// What an app that was left needs may stay in use beside another's, but
 		// not take the TV's other traffic.
-		if wide == nil && t.set.Wide() && (id == c.apps.Front || id == c.own) {
+		if wide == nil && t.set.Wide() && (id == c.apps.Front || id == c.apps.Rest) {
 			wide = t
 		}
 		if i == 0 || t == wide {
@@ -194,7 +204,7 @@ func (c *control) settle() error {
 	return first
 }
 
-func (c *control) status() (result, error) {
+func (c *control) status(say voice) (result, error) {
 	ps, e := list()
 	if e != nil {
 		return nil, e
@@ -205,15 +215,12 @@ func (c *control) status() (result, error) {
 		if set, e := load(p.ID); e != nil {
 			// Its networks may be the TV's own by now, or Koster took a file
 			// that is no profile.
-			p.Problem = e.Error()
-			if f, ok := e.(profile.Fail); ok {
-				p.Problem = f.Key
-			}
+			p.Problem = say.why(e)
 		} else {
 			p.Wide = set.Wide()
 		}
-		if why := c.problem[p.ID]; why != "" {
-			p.Problem = why
+		if e := c.problem[p.ID]; e != nil {
+			p.Problem = say.why(e)
 		}
 		t := c.get(p.ID)
 		if t == nil {
@@ -233,30 +240,30 @@ func (c *control) status() (result, error) {
 			p.State = "connected"
 		}
 		if t.lost.Load() && last.IsZero() {
-			p.Problem = refused
+			p.Problem = say.T(refused)
 		}
-		if p.ID == c.own {
+		if p.ID == c.choices.Rest {
 			active, answered = p.ID, p.State == "connected"
 		}
 	}
-	return result{"profiles": ps, "active": active, "answered": answered, "uploaded": c.taken}, nil
+	return result{"profiles": ps, "active": active, "answered": answered, "apps": c.choices.Apps, "uploaded": c.taken}, nil
 }
 
 func (c *control) handle(q request) (result, error) {
 	c.Lock()
 	c.last = time.Now()
 	e := c.change(q)
-	if q.Do == "wait" {
+	if id := c.choices.Apps[q.App]; q.Do == "prepare" && id != "" {
 		// Not holding up other requests, such as for another app.
 		until := time.Now().Add(time.Duration(min(q.Wait, 10000)) * time.Millisecond)
-		for t := c.get(q.ID); t != nil && c.get(q.ID) == t && time.Since(t.seen()) > 3*time.Minute && time.Now().Before(until); {
+		for t := c.get(id); t != nil && c.get(id) == t && time.Since(t.seen()) > 3*time.Minute && time.Now().Before(until); {
 			c.Unlock()
 			time.Sleep(10 * time.Millisecond)
 			c.Lock()
 		}
 	}
 	defer c.Unlock()
-	r, se := c.status()
+	r, se := c.status(speak(q.Lang))
 	if se != nil {
 		return nil, se
 	}
@@ -268,15 +275,14 @@ func (c *control) handle(q request) (result, error) {
 
 func (c *control) change(q request) error {
 	switch q.Do {
-	case "status", "wait":
+	case "status":
 		return nil
-	case "apps":
-		c.apps = q
-		c.apps.Conf = ""
-		return c.settle()
+	case "assign":
+		return c.assign(q.App, q.ID)
+	case "prepare":
+		return c.prepare(q.App)
 	case "disconnect":
-		c.own = ""
-		return c.settle()
+		return c.assign("", "")
 	case "add":
 		return add(q.Name, q.Conf, q.Value)
 	case "upload":
@@ -322,12 +328,10 @@ func (c *control) change(q request) error {
 				return e
 			}
 		}
-		before := c.own
-		c.own = q.ID
-		e := c.settle()
-		if c.get(q.ID) == nil {
-			c.own = before
-			c.settle()
+		before := c.choices.Rest
+		e := c.assign("", q.ID)
+		if e != nil && c.get(q.ID) == nil {
+			c.assign("", before)
 		}
 		return e
 	case "rename":
@@ -342,7 +346,7 @@ func (c *control) change(q request) error {
 		}
 		if c.get(q.ID) != nil {
 			c.without(q.ID)
-			return c.settle()
+			return c.want()
 		}
 		delete(c.problem, q.ID)
 		return nil
@@ -354,34 +358,26 @@ func (c *control) change(q request) error {
 	os.Remove(file + ".name")
 	os.Remove(file + ".networks")
 	delete(c.problem, q.ID)
-	gone := func(id string) bool { return id == q.ID }
-	if c.own == q.ID {
-		c.own = ""
+	if e := c.forget(q.ID); e != nil {
+		return e
 	}
-	if c.apps.Front == q.ID {
-		c.apps.Front = ""
-	}
-	c.apps.Use = slices.DeleteFunc(c.apps.Use, gone)
-	c.apps.Ready = slices.DeleteFunc(c.apps.Ready, gone)
-	return c.settle()
+	return c.want()
 }
 
-// without takes a tunnel down so that settle starts it again, as its profile
-// now is.
+// without takes a tunnel down so that want starts it again, as its profile now
+// is.
 func (c *control) without(id string) {
-	own, apps := c.own, c.apps
 	other := func(ids []string) []string {
 		return slices.DeleteFunc(slices.Clone(ids), func(x string) bool { return x == id })
 	}
-	if own == id {
-		c.own = ""
-	}
-	if apps.Front == id {
+	if c.apps.Front == id {
 		c.apps.Front = ""
 	}
-	c.apps.Use, c.apps.Ready = other(apps.Use), other(apps.Ready)
+	if c.apps.Rest == id {
+		c.apps.Rest = ""
+	}
+	c.apps.Use, c.apps.Ready = other(c.apps.Use), other(c.apps.Ready)
 	c.settle()
-	c.own, c.apps = own, apps
 }
 func (c *control) closePage() {
 	if c.page != nil {
@@ -477,7 +473,7 @@ func serve() error {
 	debug.SetGCPercent(50)
 	debug.SetMemoryLimit(96 << 20)
 	sweep()
-	c := &control{have: routes{}, problem: map[string]string{}, last: time.Now(), device: physical(), wall: make(chan []*tunnel, 1)}
+	c := &control{have: routes{}, problem: map[string]error{}, last: time.Now(), device: physical(), wall: make(chan []*tunnel, 1)}
 	os.Remove(socket)
 	l, e := net.Listen("unix", socket)
 	if e != nil {
@@ -488,6 +484,11 @@ func serve() error {
 			firewall(t)
 		}
 	}()
+	c.choices = readChoices()
+	c.Lock()
+	c.follow()
+	c.want()
+	c.Unlock()
 	go c.watch()
 	end := make(chan os.Signal, 1)
 	signal.Notify(end, syscall.SIGTERM, syscall.SIGINT)
@@ -505,9 +506,17 @@ func serve() error {
 	<-end
 	c.Lock()
 	l.Close()
-	c.own, c.apps = "", request{}
+	again := c.choices.any()
+	c.choices = choices{}
+	c.follow()
+	c.apps = need{}
 	c.settle()
 	sweep()
+	// After an update of the app, its new controller goes on.
+	if file := programFile(); again && c.updated && file != "" {
+		lock.Close()
+		return spawn(file, "run")
+	}
 	return nil
 }
 
@@ -524,7 +533,7 @@ func (c *control) talk(conn net.Conn) {
 		if e = json.Unmarshal(line, &q); e == nil {
 			r, e = c.handle(q)
 		}
-		if json.NewEncoder(conn).Encode(answer(r, e)) != nil {
+		if json.NewEncoder(conn).Encode(answer(r, e, speak(q.Lang))) != nil {
 			return
 		}
 	}
@@ -559,7 +568,7 @@ func (c *control) watch() {
 // tend looks a server up again when it has stopped answering, and ends a
 // controller with nothing to do.
 func (c *control) tend(end chan os.Signal) {
-	self, _ := os.Readlink("/proc/self/exe")
+	missing := 0
 	for range time.Tick(15 * time.Second) {
 		c.Lock()
 		use := c.using()
@@ -569,10 +578,22 @@ func (c *control) tend(end chan os.Signal) {
 				silent = append(silent, t)
 			}
 		}
+		// One that could not start, as before the TV had its network, is tried again.
+		for _, id := range append(use, c.apps.Ready...) {
+			if c.get(id) == nil {
+				c.settle()
+				break
+			}
+		}
 		idle := c.page == nil && time.Since(c.last) > time.Minute
-		// An update of the app: the next request starts the new one.
-		now, _ := os.Readlink("/proc/self/exe")
-		if idle && (len(c.tunnels) == 0 || now != self && len(use) == 0) {
+		// The app was updated, or removed: then it is gone for more than a moment.
+		c.updated = strings.HasSuffix(linked("/proc/self/exe"), " (deleted)")
+		if programFile() == "" {
+			missing++
+		} else {
+			missing = 0
+		}
+		if missing > 2 || idle && (!c.choices.any() && len(c.tunnels) == 0 || c.updated && len(c.used) == 0) {
 			select {
 			case end <- syscall.SIGTERM:
 			default:

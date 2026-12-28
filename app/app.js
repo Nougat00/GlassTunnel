@@ -177,7 +177,7 @@
       if (err) { el('detail').textContent = err; return; }
       uploadKey = data.session;
       el('url').textContent = data.url;
-      el('detail').textContent = t('Open this address on a computer or phone on the same network and choose your .conf file. It works once, for 10 minutes.');
+      el('detail').textContent = t('Open this address on a computer or phone on the same network and choose your .conf files. It works once, for 10 minutes.');
       var deadline = Date.now() + 600000;
       poll = setInterval(function () {
         if (Date.now() > deadline) {

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const appID = "io.github.nougat00.glasstunnel"
 const state = "/var/lib/webosbrew/glasstunnel"
 const profiles = state + "/profiles"
 const run = "/var/run/glasstunnel"
@@ -86,6 +87,16 @@ func save(file string, data []byte) error {
 		return ce
 	}
 	return os.Rename(f.Name(), file)
+}
+func linked(file string) string { s, _ := os.Readlink(file); return s }
+
+// programFile is this program's file, or none once it was removed.
+func programFile() string {
+	file := strings.TrimSuffix(linked("/proc/self/exe"), " (deleted)")
+	if _, e := os.Stat(file); e != nil {
+		return ""
+	}
+	return file
 }
 func read(file string) string { b, _ := os.ReadFile(file); return strings.TrimSpace(string(b)) }
 func list() ([]entry, error) {
@@ -200,7 +211,13 @@ func main() {
 		if q.Do == "" {
 			q.Do = "status"
 		}
-		if q.Do == "add" {
+		switch q.Do {
+		case "status":
+			q.ID, q.Lang = "", arg(2)
+		case "assign":
+			// assign APP [PROFILE], "" for every other app.
+			q.App, q.ID, q.Value = arg(2), arg(3), ""
+		case "add":
 			// add NAME [NETWORKS], the .conf on stdin: keys have no place in arguments.
 			var b []byte
 			q.Name, q.ID = q.ID, ""
@@ -211,16 +228,16 @@ func main() {
 			r, e = ask(q)
 		}
 	}
-	json.NewEncoder(os.Stdout).Encode(answer(r, e))
+	json.NewEncoder(os.Stdout).Encode(answer(r, e, speak(q.Lang)))
 }
 
 // answer adds what went wrong to a result.
-func answer(r result, e error) result {
+func answer(r result, e error, say voice) result {
 	if r == nil {
 		r = result{}
 	}
 	if e != nil {
-		r["error"] = e.Error()
+		r["error"] = say.why(e)
 		// For a reader with translations of its own.
 		if f, ok := e.(profile.Fail); ok {
 			r["key"], r["arg"] = f.Key, f.Arg

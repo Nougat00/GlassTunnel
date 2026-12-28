@@ -4,6 +4,8 @@ import (
 	"embed"
 	"encoding/json"
 	"strings"
+
+	"glasstunnel/profile"
 )
 
 // The app's translations, by English text, for the upload page. The TV app is
@@ -50,4 +52,12 @@ func (v voice) Dir() string {
 		return "rtl"
 	}
 	return "ltr"
+}
+
+// why is an error in this language, where it is one the owner can act on.
+func (v voice) why(e error) string {
+	if f, ok := e.(profile.Fail); ok {
+		return strings.Replace(v.T(f.Key), "{0}", f.Arg, 1)
+	}
+	return e.Error()
 }

@@ -79,4 +79,4 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   key(BACK); assert.ok(left);
   console.log('PASS app.cjs');
   w.close();
-})().catch(e => { console.error(e); process.exitCode = 1; });
+})().catch(e => { console.error(e); process.exit(1); });
