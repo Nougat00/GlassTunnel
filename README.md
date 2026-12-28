@@ -57,7 +57,7 @@ Needs Python 3 and Go 1.21 or later, which fetches the version named in `build.p
 python3 build.py          # dist/*.ipk
 python3 build.py --test   # reading and limiting profiles
 node tests/service.cjs    # the Luna service
-node tests/app.cjs        # the app with the remote's keys; needs jsdom
+node tests/app.cjs        # the app with the remote's keys, once built; needs jsdom
 sh tests/linux.sh         # two VPN servers and a TV in networks of their own; needs Docker
 ```
 
