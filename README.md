@@ -51,7 +51,7 @@ Arabic, Brazilian and European Portuguese, Czech, Dutch, English, Finnish, Frenc
 
 ## Build and test
 
-Needs Python 3 and Go 1.21 or later, which fetches the version named in `build.py`. The same source gives the same bytes.
+Needs Python 3 and Go 1.21 or later, which fetches the version named in `build.py`. The same source gives the same files in the package.
 
 ```sh
 python3 build.py          # dist/*.ipk

@@ -7,7 +7,7 @@
 
 Compiles the controller with Go, which fetches the version named below by
 itself, puts the translations where the app reads them, and packs both. The
-same source gives the same bytes.
+same source gives the same files in the package.
 """
 import gzip
 import io
