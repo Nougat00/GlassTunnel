@@ -7,13 +7,14 @@
   var HOMEBREW = 'luna://org.webosbrew.hbchannel.service/exec';
   var ELEVATE = '/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/elevate-service ' + NAME;
   var NO_ROOT = 'Turn on root access in Homebrew Channel, then open GlassTunnel again.';
+  var LIMITING = 'Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.';
   // The keys that reach the app; 461 is the remote's Back.
   var BACK = [461, 27], OK = 13, LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40;
   var profiles = [], active = '', answered = false, loaded = false, busy = false, refreshing = false;
   // What is on screen: the list of profiles, one of them (chosen), or its networks.
   var view = 'list', chosen = '', rows = [], confirming = '', confirmTimer = null;
   // The page that takes files, while there is one.
-  var upload = { key: '', url: '', until: 0 };
+  var NO_PAGE = { key: '', url: '', until: 0 }, upload = NO_PAGE;
   var bridges = [], words = {};
 
   function el(id) { return document.getElementById(id); }
@@ -66,9 +67,9 @@
   // A profile's state in a word or two, and its colour.
   function state(p) {
     if (p.problem) return [t('Disconnected'), 'bad'];
-    if (p.state === 'waiting') return [t('Waiting for the VPN server…'), 'warn'];
+    if (p.state === 'waiting') return [t('Waiting for the VPN server'), 'warn'];
     if (p.state === 'connected') return [t('Connected'), 'on'];
-    return p.state === 'ready' ? [t('Ready'), ''] : ['', ''];
+    return [p.state === 'ready' ? t('Ready') : t('Off'), 'off'];
   }
   function reach(p) {
     return p.networks && p.networks.length ? t('Only {0}', p.networks.join(', ')) : p.wide ? t('All traffic') : t('Only the networks in the file');
@@ -82,7 +83,7 @@
       r.push({ key: 'p:' + p.id, label: p.name, value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: t('Press OK to open'),
         act: function () { show('profile', p.id); } });
     });
-    r.push({ key: 'add', label: t('Add profile'), url: upload.url, press: upload.url ? t('Close') : t('Press OK to open'), act: toggleUpload,
+    r.push({ key: 'add', label: t('Add .conf files'), url: upload.url, press: upload.url ? t('Close') : t('Press OK to open'), act: toggleUpload,
       hint: (profiles.length ? '' : t('Add a WireGuard or AmneziaWG configuration file to get started.') + ' ') +
         t('Shows an address to open on a phone or computer on the same network, where you choose the files. It works once, for 10 minutes.') });
     return r;
@@ -94,7 +95,7 @@
       { key: 'connect', label: on ? t('Disconnect') : t('Connect'), value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: on ? t('Disconnect') : t('Connect'),
         act: function () { change(on ? 'disconnect' : 'connect', { id: on ? '' : p.id }); } },
       { key: 'networks', label: t('Networks'), value: (p.networks || []).join(', '), press: t('Press OK to change'),
-        hint: t('Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.'),
+        hint: t(LIMITING),
         act: function () { show('networks', p.id); } },
       { key: 'delete', label: t('Delete'), value: confirming ? t('Confirm?') : '', cls: 'warn', press: confirming ? t('Confirm?') : t('Delete'),
         act: function () {
@@ -107,7 +108,7 @@
     var p = find(chosen);
     return [back('profile', p.name), { head: t('Only these networks') },
       { key: 'typed', input: (p.networks || []).join(', '), label: t('Networks'),
-        hint: t('Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.') },
+        hint: t(LIMITING) },
       { key: 'save', label: t('Save'), press: t('Save'), act: function () {
         change('networks', { id: p.id, networks: el('typed').value }, function () { show('profile', p.id); });
       } }];
@@ -138,7 +139,7 @@
   function header() {
     var on = find(active), up = answered;
     if (!on) { on = profiles.filter(function (p) { return p.used; })[0]; up = on && on.state === 'connected'; }
-    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (up ? t('Connected') : t('Waiting for the VPN server…')) + ' · ' + on.name;
+    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (up ? t('Connected') : t('Waiting for the VPN server')) + ' · ' + on.name;
   }
   function draw(at) {
     rows = build();
@@ -202,8 +203,8 @@
       profiles = data.profiles || [];
       active = data.active || '';
       answered = !!data.answered;
-      if (upload.key && data.uploaded === upload.key) { upload = { key: '', url: '', until: 0 }; notice(t('Added')); }
-      if (upload.key && Date.now() > upload.until) { upload = { key: '', url: '', until: 0 }; notice(t('The address expired. Choose Add profile again.')); }
+      if (upload.key && data.uploaded === upload.key) { upload = NO_PAGE; notice(t('Added')); }
+      if (upload.key && Date.now() > upload.until) { upload = NO_PAGE; notice(t('The address expired.')); }
       if (first) draw(); else paint();
     });
   }
@@ -223,7 +224,7 @@
   function toggleUpload() {
     if (upload.key) {
       request('close-upload', { id: upload.key }, function () {});
-      upload = { key: '', url: '', until: 0 };
+      upload = NO_PAGE;
       return paint();
     }
     busy = true;

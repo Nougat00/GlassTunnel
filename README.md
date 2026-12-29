@@ -20,7 +20,7 @@ Download the `.ipk` from the [latest release](https://github.com/Nougat00/GlassT
 
 ## Add a profile
 
-1. Open GlassTunnel and choose **Add profile**. It shows a code to scan and its address.
+1. Open GlassTunnel and choose **Add .conf files**. It shows a code to scan and its address.
 2. Scan it with a phone, or open the address on a computer, on the same network, and choose your `.conf` files, several at once if you like. The address works once, for 10 minutes. The files travel unencrypted over your own network, so use one you trust.
 3. To send only some traffic through the VPN, fill in **Only these networks**: `192.168.50.0/24` for a home network, `192.168.50.10` for one server. In the app, choose the profile and **Networks** to change it later.
 

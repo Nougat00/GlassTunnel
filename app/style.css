@@ -22,6 +22,7 @@ main{display:flex;flex:1 1 auto;min-height:0}
 .value{flex:0 0 auto;max-width:55%;padding-left:2vw;color:rgba(255,255,255,.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row:focus .value{font-weight:600;color:rgba(255,255,255,.9)}
 .value.on,.row:focus .value.on{color:#1ec15f}
+.value.off{color:rgba(255,255,255,.45)}
 .value.warn,.row:focus .value.warn{color:#ff9800}
 .value.bad,.row:focus .value.bad{color:#e65050}
 input{width:97%;font:inherit;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.4);border-radius:.8vh;padding:1.4vh 1vw;margin-bottom:1.6vh}
