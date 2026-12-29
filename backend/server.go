@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -153,10 +154,10 @@ func (c *control) watch() {
 	}
 }
 
-// tend looks a server up again when it has stopped answering, and ends a
-// controller with nothing to do.
+// tend looks a server up again when it has stopped answering, gives back memory
+// that a download took, and ends a controller with nothing to do.
 func (c *control) tend(end chan os.Signal) {
-	missing := 0
+	missing, moved := 0, int64(0)
 	for range time.Tick(15 * time.Second) {
 		c.Lock()
 		use := c.using()
@@ -173,6 +174,18 @@ func (c *control) tend(end chan os.Signal) {
 				break
 			}
 		}
+		was := moved
+		moved = 0
+		for _, t := range c.tunnels {
+			_, down, up := t.numbers()
+			moved += down + up
+		}
+		// Left to itself, Go keeps the engine's buffers for many minutes: some
+		// 60 MB, of which a TV has too few. Not while a video plays, which wants
+		// them again at once.
+		quiet := moved-was < 1<<20
+		give := quiet && c.slack
+		c.slack = !quiet
 		idle := c.page == nil && time.Since(c.last) > time.Minute
 		// The app was updated, or removed: then it is gone for more than a moment.
 		c.updated = strings.HasSuffix(linked("/proc/self/exe"), " (deleted)")
@@ -188,6 +201,11 @@ func (c *control) tend(end chan os.Signal) {
 			}
 		}
 		c.Unlock()
+		if give {
+			// Twice, as the engine's pools let go of a buffer only then.
+			runtime.GC()
+			debug.FreeOSMemory()
+		}
 		for _, t := range silent {
 			t.again()
 		}

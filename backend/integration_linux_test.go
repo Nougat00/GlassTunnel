@@ -451,6 +451,16 @@ func TestController(t *testing.T) {
 	show(t, "app.other")
 	expect(t, "back", "A")
 
+	// What the download took is given back once it is over.
+	most := memory(t, "VmHWM:")
+	for i := 0; memory(t, "VmRSS:") > most/2; i++ {
+		if i > 350 {
+			t.Fatal("memory is kept: ", memory(t, "VmRSS:"), " kB of ", most)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("memory %d kB afterwards", memory(t, "VmRSS:"))
+
 	// A controller that is killed leaves the TV with its own network, and the
 	// next one goes on where it was.
 	pid := controller(t)
@@ -542,22 +552,23 @@ func controller(t testing.TB) int {
 
 // speed downloads as fast as it can, and looks at what that takes.
 func speed(t *testing.T) {
-	pid := controller(t)
-	memory := func(what string) string {
-		for _, l := range strings.Split(read(fmt.Sprintf("/proc/%d/status", pid)), "\n") {
-			if strings.HasPrefix(l, what) {
-				return strings.TrimSpace(l[len(what):])
-			}
-		}
-		return ""
-	}
-	idle := memory("VmRSS:")
+	idle := memory(t, "VmRSS:")
 	at := time.Now()
 	r, e := http.Get("http://" + web + "/much")
 	must(t, e)
 	n, _ := io.Copy(io.Discard, r.Body)
 	r.Body.Close()
-	t.Logf("%.0f Mbit/s down; memory %s at rest, %s at most", float64(n)*8/1e6/time.Since(at).Seconds(), idle, memory("VmHWM:"))
+	t.Logf("%.0f Mbit/s down; memory %d kB at rest, %d kB at most", float64(n)*8/1e6/time.Since(at).Seconds(), idle, memory(t, "VmHWM:"))
+}
+
+// memory is what the controller takes now (VmRSS:) or took at most (VmHWM:), in kB.
+func memory(t *testing.T, what string) (kb int) {
+	for _, l := range strings.Split(read(fmt.Sprintf("/proc/%d/status", controller(t))), "\n") {
+		if strings.HasPrefix(l, what) {
+			fmt.Sscan(l[len(what):], &kb)
+		}
+	}
+	return kb
 }
 
 func upload(t *testing.T) {

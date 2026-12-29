@@ -40,6 +40,8 @@ type control struct {
 	last  time.Time
 	// The program was replaced while it ran.
 	updated bool
+	// There may be memory to give back.
+	slack bool
 	// The TV's own network interface, and whether the firewall is behind.
 	device string
 	wall   chan []*tunnel
@@ -80,6 +82,7 @@ func (c *control) settle() error {
 		first = e
 	}
 	for _, t := range ended {
+		c.slack = true
 		t.close()
 	}
 	if changed {
