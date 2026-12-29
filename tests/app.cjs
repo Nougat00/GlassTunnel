@@ -46,7 +46,7 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   await until(() => $('p:a'));
   assert.ok(root, 'a fresh install asks for root');
   on('p:a');
-  assert.equal($('status').textContent, 'Rozłączono');
+  assert.equal($('status').textContent, 'Połączono · <b>Second', 'the VPN of the app in front');
   assert.equal(row('add'), 'Dodaj profil');
   assert.equal(d.querySelectorAll('#rows b').length, 0, 'a name is text');
   assert.equal(row('p:b'), '<b>SecondPołączono', 'connected for an app');
@@ -62,6 +62,9 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   key(OK); assert.equal(tv.active, '');
   key(UP); on('back'); key(OK); on('p:b');
   key(OK); on('connect'); key(LEFT); on('p:b'); key(LEFT); on('p:b'); assert.ok(!left);
+
+  tv.profiles[1].used = false; tv.profiles[1].state = 'ready';
+  await until(() => $('status').textContent === 'Rozłączono');
 
   // Its networks.
   key(OK); key(DOWN); on('networks'); key(OK); on('typed');

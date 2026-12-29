@@ -136,8 +136,9 @@
     return view === 'list' ? list() : view === 'profile' ? profile() : networks();
   }
   function header() {
-    var on = find(active);
-    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (answered ? t('Connected') : t('Waiting for the VPN server…')) + ' · ' + on.name;
+    var on = find(active), up = answered;
+    if (!on) { on = profiles.filter(function (p) { return p.used; })[0]; up = on && on.state === 'connected'; }
+    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (up ? t('Connected') : t('Waiting for the VPN server…')) + ' · ' + on.name;
   }
   function draw(at) {
     rows = build();
