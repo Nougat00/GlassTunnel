@@ -1,3 +1,4 @@
 GlassTunnel grew out of Koster 2, a rewrite of bald-vin/Koster (MIT per its package.json). None of its name or icons are used here.
+The app's look, its QR code (app/qr.js) and some translations are from Glasshouse, github.com/rorygallagher2024/glasshouse (glasshouse.txt). Its font is Manrope (manrope.txt).
 VPN engine: amnezia-vpn/amneziawg-go v3.1.20261221, itself a fork of wireguard-go (amneziawg-go.txt, wireguard-go.txt). build.py in the GlassTunnel repository fetches it and changes one constant.
 Controller: Go 1.25.4 (go.txt), github.com/vishvananda/netlink v1.3.1, github.com/vishvananda/netns v0.0.5, and golang.org/x/crypto, x/net and x/sys (x-sys.txt).

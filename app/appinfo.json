@@ -1,6 +1,6 @@
 {
   "id": "io.github.nougat00.glasstunnel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "vendor": "Nougat00",
   "type": "web",
   "main": "index.html",
@@ -8,8 +8,10 @@
   "appDescription": "VPN for rooted LG TVs, with WireGuard and AmneziaWG profiles",
   "icon": "assets/icon.png",
   "largeIcon": "assets/largeIcon.png",
-  "iconColor": "#0b0f14",
-  "bgColor": "#0b0f14",
+  "splashBackground": "assets/splash.png",
+  "spinnerOnLaunch": false,
+  "iconColor": "#000000",
+  "bgColor": "#000000",
   "uiRevision": 2,
   "trustLevel": "default",
   "disableBackHistoryAPI": true

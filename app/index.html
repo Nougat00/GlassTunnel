@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlassTunnel</title><link rel="stylesheet" href="style.css"></head>
-<body><main>
-<header><h1>GlassTunnel</h1><span id="status" role="status"></span></header>
-<section><h2 data-t="VPN profiles"></h2><div id="profiles"></div><p id="empty" data-t="Add a WireGuard or AmneziaWG configuration file to get started." hidden></p></section>
-<nav><button id="connect" hidden></button><button id="networks" data-t="Networks" hidden></button><button id="add" data-t="Add profile"></button><button id="delete" data-t="Delete" hidden></button><button id="retry" data-t="Refresh"></button></nav>
-<p id="notice" role="alert"></p></main>
-<div id="shade" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><h2 id="title"></h2><p id="detail"></p><strong id="url" dir="ltr"></strong><input id="list" type="text" dir="ltr" autocomplete="off" aria-labelledby="title" hidden><p id="problem" role="alert"></p><footer><button id="cancel"></button><button id="confirm"></button></footer></section></div>
-<script src="i18n.js"></script><script src="app.js"></script></body></html>
+<body>
+<header><h1>GlassTunnel</h1><span id="status" role="status"></span>
+<!-- assets/icon.svg without its tile. -->
+<svg id="mark" viewBox="124 102 264 294" aria-hidden="true"><path d="M144 376V210L256 122L368 210V376M218 376V290a38 38 0 0 1 76 0V376" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg></header>
+<p id="notice" role="alert"></p>
+<main><div id="rows"></div>
+<aside id="hint" aria-live="polite"><h2 id="hint-title"></h2><p id="hint-body"></p><p id="hint-warn" role="alert"></p><p id="hint-act"></p><div id="hint-qr" hidden><svg id="qr" shape-rendering="crispEdges"></svg><p id="url" dir="ltr"></p></div></aside></main>
+<script src="i18n.js"></script><script src="qr.js"></script><script src="app.js"></script></body></html>

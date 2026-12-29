@@ -2,9 +2,11 @@
 
 A VPN for rooted LG TVs. It runs your own WireGuard and AmneziaWG profiles, several at once if you like, and can send only your server's network through the VPN while everything else on the TV keeps its usual connection.
 
-It works on its own, and together with [Glasshouse](https://github.com/rorygallagher2024/glasshouse), where you choose in a browser which app uses which profile, such as one for YouTube and another for Jellyfin. GlassTunnel is a separate project, not a part of Glasshouse.
+It works on its own, and together with [Glasshouse](https://github.com/rorygallagher2024/glasshouse), where you choose in a browser or with the remote which app uses which profile, such as one for YouTube and another for Jellyfin. GlassTunnel is a separate project, not a part of Glasshouse.
 
-**Status:** 1.0.0 is the first release, tried on one TV so far, an OLED65C31LA on webOS 11.2.0. Reports from others are welcome in the issues.
+![GlassTunnel on the TV: three profiles, and a code to scan for adding another](docs/app.png)
+
+**Status:** new, and tried on one TV so far, an OLED65C31LA on webOS 11.2.0. Reports from others are welcome in the issues.
 
 ## What you need
 
@@ -18,9 +20,9 @@ Download the `.ipk` from the [latest release](https://github.com/Nougat00/GlassT
 
 ## Add a profile
 
-1. Open GlassTunnel and choose **Add profile**. It shows an address.
-2. Open the address on a computer or phone on the same network and choose your `.conf` files, several at once if you like. The address works once, for 10 minutes. The files travel unencrypted over your own network, so use one you trust.
-3. To send only some traffic through the VPN, fill in **Only these networks**: `192.168.50.0/24` for a home network, `192.168.50.10` for one server. **Networks** in the app changes it later.
+1. Open GlassTunnel and choose **Add profile**. It shows a code to scan and its address.
+2. Scan it with a phone, or open the address on a computer, on the same network, and choose your `.conf` files, several at once if you like. The address works once, for 10 minutes. The files travel unencrypted over your own network, so use one you trust.
+3. To send only some traffic through the VPN, fill in **Only these networks**: `192.168.50.0/24` for a home network, `192.168.50.10` for one server. In the app, choose the profile and **Networks** to change it later.
 
 If your TV's network has the same addresses as the server's, enter the server's own address rather than its network.
 

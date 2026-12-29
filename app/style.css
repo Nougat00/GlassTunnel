@@ -1,25 +1,43 @@
-*{box-sizing:border-box}
-body{margin:0;background:#0b0f14;color:#eef3f7;font:2vw Arial,sans-serif}
-main{padding:6vh 6vw}
-header,nav,footer{display:flex;align-items:center}
-header{justify-content:space-between;padding-bottom:3vh}
-h1{font-size:3.6vw;font-weight:400;margin:0}
-h2{font-size:2vw;font-weight:400;color:#a8b5c1}
-#status{color:#a8b5c1}
-#status.up{color:#8fe3b0}
-#profiles{max-height:46vh;overflow:auto;margin-bottom:3vh}
-button,input{font:inherit;color:inherit;border:.2vw solid transparent;border-radius:1vw;padding:.6em 1.1em;margin:.3em}
-button{background:#1a222b}
-button:focus,input:focus{outline:0;border-color:#8fd3ff;background:#26323e}
-input{width:100%;background:#0b0f14;border-color:#33404d;margin:1em 0 0}
-.profile{display:block;width:98%;text-align:left;overflow-wrap:anywhere}
-.profile small{display:block;color:#a8b5c1;font-size:.75em;margin-top:.2em}
-.profile[aria-pressed=true]{background:#22303c}
-[dir=rtl] .profile{text-align:right}
-#notice,#problem{color:#ffb4a8;min-height:1.4em}
-#shade{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center}
-#shade section{background:#141b22;width:72vw;padding:3vw;border-radius:1.6vw}
-#shade h2{color:#eef3f7;font-size:2.6vw;margin:0}
-#url{display:block;color:#8fd3ff;font-size:2.4vw;overflow-wrap:anywhere}
-footer{justify-content:flex-end}
+/* The look of Glasshouse's TV app: true black, Manrope, and shades of white rather than colours. */
+@font-face{font-family:Manrope;src:url(fonts/Manrope-Regular.ttf);font-weight:400}
+@font-face{font-family:Manrope;src:url(fonts/Manrope-SemiBold.ttf);font-weight:600}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;overflow:hidden}
+body{display:flex;flex-direction:column;padding:5vh 4vw 5vh 8vw;color:#fff;font:400 3.1vh/1.3 Manrope,sans-serif;-webkit-font-smoothing:antialiased}
+header{display:flex;align-items:center;flex:0 0 auto;margin-bottom:4vh}
+h1{font-weight:600;font-size:4.2vh}
+#status{flex:1 1 auto;font-size:4.2vh;color:rgba(255,255,255,.5);margin:0 2.8vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mark{height:4.6vh;width:4.13vh;flex:0 0 auto;opacity:.92}
+#notice{flex:0 0 auto;font-size:2.2vh;border-left:2px solid #ff9800;padding-left:1.2vw;margin-bottom:3vh}
+#notice:empty,#hint-body:empty,#hint-warn:empty,#hint-act:empty{display:none}
+main{display:flex;flex:1 1 auto;min-height:0}
+#rows{flex:1 1 62%;overflow-y:auto;padding-right:3vw}
+#rows::-webkit-scrollbar{display:none}
+.head{font-weight:600;font-size:2vh;letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.62);padding:2.4vh 0 1.6vh}
+.row{display:flex;align-items:center;justify-content:space-between;width:97%;min-height:7.6vh;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;opacity:.55;transform-origin:left center;transition:opacity .22s ease,transform .22s ease}
+.row:focus{outline:0;opacity:1;transform:scale(1.03)}
+.label{overflow-wrap:anywhere;word-wrap:break-word;min-width:0}
+.label:before{content:'';display:inline-block;width:.9vh;height:.9vh;border-radius:50%;margin-right:1.6vh;vertical-align:middle;background:rgba(255,255,255,.45)}
+.row:focus .label:before{background:#1ec15f}
+.value{flex:0 0 auto;max-width:55%;padding-left:2vw;color:rgba(255,255,255,.75);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row:focus .value{font-weight:600;color:rgba(255,255,255,.9)}
+.value.on,.row:focus .value.on{color:#1ec15f}
+.value.warn,.row:focus .value.warn{color:#ff9800}
+.value.bad,.row:focus .value.bad{color:#e65050}
+input{width:97%;font:inherit;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.4);border-radius:.8vh;padding:1.4vh 1vw;margin-bottom:1.6vh}
+input:focus{outline:0;border-color:#1ec15f}
+#hint{flex:0 0 32%;align-self:center;border-left:1px solid rgba(255,255,255,.14);padding-left:2.4vw}
+#hint h2{font-weight:600;font-size:3.4vh;line-height:1.15;overflow-wrap:anywhere;word-wrap:break-word}
+#hint-body{font-size:2.1vh;line-height:1.65;color:rgba(255,255,255,.68);margin-top:1.6vh}
+#hint-warn{font-size:2vh;line-height:1.6;color:rgba(255,255,255,.78);border-left:2px solid #ff9800;padding-left:1.2vw;margin-top:1.8vh}
+#hint-act{font-weight:600;font-size:1.7vh;letter-spacing:.14em;text-transform:uppercase;margin-top:2.4vh;color:#1ec15f}
+#hint-qr{margin-top:2.4vh}
+#qr{display:block;width:20vh;height:20vh;border-radius:.6vh}
+#url{font-size:2vh;color:rgba(255,255,255,.7);margin-top:1.2vh;word-break:break-all}
 [hidden]{display:none!important}
+[dir=rtl] body{padding:5vh 8vw 5vh 4vw}
+[dir=rtl] .row{text-align:right;transform-origin:right center}
+[dir=rtl] .label:before{margin:0 0 0 1.6vh}
+[dir=rtl] #rows{padding:0 0 0 3vw}
+[dir=rtl] .value{padding:0 2vw 0 0}
+[dir=rtl] #hint{border:0;border-right:1px solid rgba(255,255,255,.14);padding:0 2.4vw 0 0}

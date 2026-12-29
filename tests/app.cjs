@@ -5,9 +5,9 @@ const file = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8');
 const tick = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  const dom = new JSDOM(file('index.html'), { runScripts: 'outside-only' });
+  const dom = new JSDOM(file('index.html'), { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window, d = w.document, $ = id => d.getElementById(id);
-  const tv = { profiles: [{ id: 'a', name: 'First', networks: [] }, { id: 'b', name: '<b>Second', networks: ['10.0.0.0/8'], used: true, state: 'connected' }], active: '', answered: false, uploaded: '' };
+  const tv = { profiles: [{ id: 'a', name: 'First', networks: [], wide: true, state: 'off' }, { id: 'b', name: '<b>Second', networks: ['10.0.0.0/8'], used: true, state: 'connected' }], active: '', answered: false, uploaded: '' };
   let left = false, fail = null, root = false;
   const sent = [];
   Object.defineProperty(w.navigator, 'language', { value: 'pl-PL' });
@@ -34,48 +34,61 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
     };
   };
   w.eval(file('i18n.js'));
+  w.eval(file('qr.js'));
   w.eval(file('app.js'));
   const key = k => d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { keyCode: k, bubbles: true }));
   const on = id => assert.equal(d.activeElement.id, id);
+  const row = id => $(id).textContent, act = () => $('hint-act').textContent;
+  const until = async f => { for (let i = 0; i < 160 && !f(); i++) await tick(50); assert.ok(f(), String(f)); };
   const [LEFT, UP, RIGHT, DOWN, OK, BACK] = [37, 38, 39, 40, 13, 461];
 
   assert.equal(d.documentElement.lang, 'pl');
-  for (let i = 0; i < 100 && !d.querySelector('.profile'); i++) await tick(50);
+  await until(() => $('p:a'));
   assert.ok(root, 'a fresh install asks for root');
-  on('connect');
-  assert.equal($('add').textContent, 'Dodaj profil');
-  assert.equal(d.querySelectorAll('#profiles b').length, 0, 'a name is text');
-  assert.ok($('profiles').textContent.includes('Tylko 10.0.0.0/8 · Połączono'), 'connected for an app');
+  on('p:a');
+  assert.equal($('status').textContent, 'Rozłączono');
+  assert.equal(row('add'), 'Dodaj profil');
+  assert.equal(d.querySelectorAll('#rows b').length, 0, 'a name is text');
+  assert.equal(row('p:b'), '<b>SecondPołączono', 'connected for an app');
+  key(DOWN); on('p:b');
+  assert.equal($('hint-body').textContent, 'Tylko 10.0.0.0/8');
 
-  d.querySelector('.profile').focus();
-  key(DOWN); key(OK); on('connect'); key(OK);
-  assert.equal(tv.active, 'b');
+  // One profile: connect, and back out again.
+  key(OK); on('connect'); assert.equal(act(), 'Połącz');
+  key(OK); assert.equal(tv.active, 'b'); on('connect'); assert.equal(act(), 'Rozłącz');
   assert.ok($('status').textContent.startsWith('Oczekiwanie na serwer VPN'));
-  tv.answered = true; $('retry').click();
-  assert.equal($('status').textContent, 'Połączono · <b>Second');
-  $('connect').focus(); key(OK); assert.equal(tv.active, '');
+  tv.answered = true;
+  await until(() => $('status').textContent === 'Połączono · <b>Second');
+  key(OK); assert.equal(tv.active, '');
+  key(UP); on('back'); key(OK); on('p:b');
+  key(OK); on('connect'); key(LEFT); on('p:b'); key(LEFT); on('p:b'); assert.ok(!left);
 
-  key(RIGHT); on('networks'); key(OK); on('list');
-  assert.equal($('list').value, '10.0.0.0/8');
-  key(LEFT); on('list');
-  $('list').value = 'x'; fail = { error: 'x is not a network address.', key: '{0} is not a network address.', arg: 'x' };
-  key(OK); on('confirm'); key(OK);
-  assert.equal($('problem').textContent, 'x nie jest adresem sieci.');
-  assert.ok(!$('shade').hidden, 'a refused list stays open');
-  fail = null; $('list').value = '192.168.50.0/24'; key(OK);
-  assert.ok($('shade').hidden); on('networks');
+  // Its networks.
+  key(OK); key(DOWN); on('networks'); key(OK); on('typed');
+  assert.equal($('typed').value, '10.0.0.0/8');
+  key(LEFT); on('typed');
+  $('typed').value = 'x'; fail = { error: 'x is not a network address.', key: '{0} is not a network address.', arg: 'x' };
+  key(OK); on('save'); key(OK);
+  assert.equal($('notice').textContent, 'x nie jest adresem sieci.');
+  assert.equal($('typed').value, 'x', 'a refused list stays as typed');
+  fail = null; $('typed').value = '192.168.50.0/24'; key(OK);
+  on('networks');
   assert.deepEqual(sent.at(-1), ['networks', 'b', '192.168.50.0/24']);
+  assert.equal(row('networks'), 'Sieci192.168.50.0/24');
 
-  key(RIGHT); on('add'); key(RIGHT); on('delete'); key(OK); on('cancel'); key(OK);
-  assert.equal(tv.profiles.length, 2);
-  key(OK); key(RIGHT); on('confirm'); key(OK);
-  assert.equal(tv.profiles.length, 1);
+  // Deleting takes two presses.
+  key(DOWN); on('delete'); key(OK); on('delete');
+  assert.equal(tv.profiles.length, 2); assert.equal(row('delete'), 'UsuńPotwierdzić?');
+  key(OK);
+  assert.equal(tv.profiles.length, 1); on('p:a');
 
-  $('add').click();
-  assert.ok($('url').textContent.includes('demo'));
-  tv.uploaded = 'demo'; tv.profiles.push({ id: 'c', name: 'Third', networks: [] });
-  for (let i = 0; i < 100 && !$('shade').hidden; i++) await tick(50);
-  assert.ok($('shade').hidden, 'closed once the profile is there');
+  // Files from a phone: the address comes and goes, and ends once it was used.
+  key(DOWN); on('add'); key(OK);
+  assert.ok(!$('hint-qr').hidden); assert.equal($('url').textContent, '192.0.2.1:1000/demo/'); assert.ok($('qr').querySelector('path'));
+  key(OK); assert.ok($('hint-qr').hidden); assert.deepEqual(sent.at(-1).slice(0, 2), ['close-upload', 'demo']);
+  key(OK); tv.uploaded = 'demo'; tv.profiles.push({ id: 'c', name: 'Third', networks: [], state: 'off' });
+  await until(() => $('p:c'));
+  on('add'); assert.ok($('hint-qr').hidden); assert.equal($('notice').textContent, 'Dodano');
   key(BACK); assert.ok(left);
   console.log('PASS app.cjs');
   w.close();

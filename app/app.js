@@ -9,9 +9,12 @@
   var NO_ROOT = 'Turn on root access in Homebrew Channel, then open GlassTunnel again.';
   // The keys that reach the app; 461 is the remote's Back.
   var BACK = [461, 27], OK = 13, LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40;
-  var profiles = [], selected = '', active = '', answered = false, modal = '', busy = false;
-  var bridges = [], uploadKey = '', returnFocus = null, poll = null, epoch = 0, refreshing = false;
-  var words = {};
+  var profiles = [], active = '', answered = false, loaded = false, busy = false, refreshing = false;
+  // What is on screen: the list of profiles, one of them (chosen), or its networks.
+  var view = 'list', chosen = '', rows = [], confirming = '', confirmTimer = null;
+  // The page that takes files, while there is one.
+  var upload = { key: '', url: '', until: 0 };
+  var bridges = [], words = {};
 
   function el(id) { return document.getElementById(id); }
   function t(text, arg) { return (words[text] || text).replace('{0}', function () { return arg || ''; }); }
@@ -21,7 +24,6 @@
     words = all[lang] || {};
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    Array.prototype.forEach.call(document.querySelectorAll('[data-t]'), function (n) { n.textContent = t(n.getAttribute('data-t')); });
   }
 
   // A fresh install has no root yet: it is asked for once, and the request made again.
@@ -58,164 +60,200 @@
     try { bridge.call(url, JSON.stringify(payload)); } catch (e) { finish(silent); }
   }
 
-  function buttons() {
-    return Array.prototype.filter.call(document.querySelectorAll(modal ? '#shade input,#shade button' : 'main button'),
-      function (b) { return !b.hidden; });
-  }
-  function focus(b) {
-    var all = buttons();
-    if (b && all.indexOf(b) >= 0) b.focus(); else if (all.length) all[0].focus();
-  }
-  function current() { return profiles.filter(function (p) { return p.id === selected; })[0]; }
+  function notice(text) { el('notice').textContent = text || ''; }
+  function find(id) { return profiles.filter(function (p) { return p.id === id; })[0]; }
 
-  function paint() {
-    var had = document.activeElement, hadId = had && had.id, hadProfile = had && had.getAttribute('data-id');
-    el('profiles').textContent = '';
-    profiles.forEach(function (p) {
-      var b = document.createElement('button'), only = document.createElement('small');
-      b.className = 'profile';
-      b.setAttribute('data-id', p.id);
-      b.setAttribute('aria-pressed', String(p.id === selected));
-      b.textContent = p.name;
-      var notes = [];
-      if (p.networks && p.networks.length) notes.push(t('Only {0}', p.networks.join(', ')));
-      // One that Glasshouse has connected for an app; the one connected here is in the status line.
-      if (p.used && p.id !== active) notes.push(p.state === 'connected' ? t('Connected') : t('Waiting for the VPN server…'));
-      if (notes.length) { only.textContent = notes.join(' · '); b.appendChild(only); }
-      b.onclick = function () { selected = p.id; paint(); focus(el('connect')); };
-      el('profiles').appendChild(b);
-    });
-    el('empty').hidden = !!profiles.length;
-    el('connect').hidden = !profiles.length && !active;
-    el('delete').hidden = el('networks').hidden = !current();
-    el('connect').textContent = active ? t('Disconnect') : t('Connect');
-    var on = profiles.filter(function (p) { return p.id === active; })[0];
-    el('status').className = active && answered ? 'up' : '';
-    el('status').textContent = !active ? t('Disconnected')
-      : (answered ? t('Connected') : t('Waiting for the VPN server…')) + (on ? ' · ' + on.name : '');
-    if (!modal) focus(hadProfile ? document.querySelector('[data-id="' + hadProfile + '"]') : el(hadId || 'connect'));
+  // A profile's state in a word or two, and its colour.
+  function state(p) {
+    if (p.problem) return [t('Disconnected'), 'bad'];
+    if (p.state === 'waiting') return [t('Waiting for the VPN server…'), 'warn'];
+    if (p.state === 'connected') return [t('Connected'), 'on'];
+    return p.state === 'ready' ? [t('Ready'), ''] : ['', ''];
   }
-  function refresh(done) {
-    if (refreshing) { if (done) done(false); return; }
+  function reach(p) {
+    return p.networks && p.networks.length ? t('Only {0}', p.networks.join(', ')) : p.wide ? t('All traffic') : t('Only the networks in the file');
+  }
+
+  // The rows of each view. One has a key of its own, by which the selection stays on it.
+  function list() {
+    var r = [{ head: t('VPN profiles') }];
+    profiles.forEach(function (p) {
+      var s = state(p);
+      r.push({ key: 'p:' + p.id, label: p.name, value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: t('Press OK to open'),
+        act: function () { show('profile', p.id); } });
+    });
+    r.push({ key: 'add', label: t('Add profile'), url: upload.url, press: upload.url ? t('Close') : t('Press OK to open'), act: toggleUpload,
+      hint: (profiles.length ? '' : t('Add a WireGuard or AmneziaWG configuration file to get started.') + ' ') +
+        t('Shows an address to open on a phone or computer on the same network, where you choose the files. It works once, for 10 minutes.') });
+    return r;
+  }
+  function back(to, label) { return { key: 'back', label: '‹ ' + label, press: t('Press OK or Back to return'), act: function () { show(to, chosen); } }; }
+  function profile() {
+    var p = find(chosen), on = p.id === active, s = state(p);
+    return [back('list', t('VPN profiles')), { head: p.name },
+      { key: 'connect', label: on ? t('Disconnect') : t('Connect'), value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: on ? t('Disconnect') : t('Connect'),
+        act: function () { change(on ? 'disconnect' : 'connect', { id: on ? '' : p.id }); } },
+      { key: 'networks', label: t('Networks'), value: (p.networks || []).join(', '), press: t('Press OK to change'),
+        hint: t('Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.'),
+        act: function () { show('networks', p.id); } },
+      { key: 'delete', label: t('Delete'), value: confirming ? t('Confirm?') : '', cls: 'warn', press: confirming ? t('Confirm?') : t('Delete'),
+        act: function () {
+          if (!confirming) return confirm(p.id);
+          confirm('');
+          change('delete', { id: p.id });
+        } }];
+  }
+  function networks() {
+    var p = find(chosen);
+    return [back('profile', p.name), { head: t('Only these networks') },
+      { key: 'typed', input: (p.networks || []).join(', '), label: t('Networks'),
+        hint: t('Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.') },
+      { key: 'save', label: t('Save'), press: t('Save'), act: function () {
+        change('networks', { id: p.id, networks: el('typed').value }, function () { show('profile', p.id); });
+      } }];
+  }
+
+  // Deleting takes a second press within five seconds.
+  function confirm(id) {
+    clearTimeout(confirmTimer);
+    confirming = id;
+    if (id) confirmTimer = setTimeout(function () { confirming = ''; paint(); }, 5000);
+    paint();
+  }
+
+  function show(what, id) {
+    var from = view === 'networks' ? 'networks' : view === 'profile' ? 'p:' + chosen : '';
+    clearTimeout(confirmTimer);
+    confirming = '';
+    view = what;
+    chosen = id || '';
+    notice();
+    draw(what === 'networks' ? 'typed' : from);
+  }
+
+  function build() {
+    if (view !== 'list' && !find(chosen)) view = 'list';
+    return view === 'list' ? list() : view === 'profile' ? profile() : networks();
+  }
+  function header() {
+    var on = find(active);
+    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (answered ? t('Connected') : t('Waiting for the VPN server…')) + ' · ' + on.name;
+  }
+  function draw(at) {
+    rows = build();
+    header();
+    var box = el('rows');
+    box.textContent = '';
+    rows.forEach(function (r) {
+      var n = document.createElement(r.head ? 'div' : r.input !== undefined ? 'input' : 'button');
+      if (r.head) { n.className = 'head'; n.textContent = r.head; }
+      else if (r.input !== undefined) {
+        n.type = 'text';
+        n.dir = 'ltr';
+        n.autocomplete = 'off';
+        n.value = r.input;
+        n.setAttribute('aria-label', r.label);
+      } else {
+        var label = document.createElement('span'), value = document.createElement('span');
+        n.className = 'row';
+        label.className = 'label';
+        label.textContent = r.label;
+        value.className = 'value ' + (r.cls || '');
+        value.textContent = r.value || '';
+        n.appendChild(label);
+        n.appendChild(value);
+        n.onclick = function () { if (!busy) r.act(); };
+      }
+      if (r.key) { n.id = r.key; n.onfocus = function () { hint(r); }; }
+      box.appendChild(n);
+    });
+    var all = stops(), first = all[view === 'list' ? 0 : 1];
+    (at && el(at) || first).focus();
+  }
+  function stops() { return Array.prototype.slice.call(document.querySelectorAll('#rows button,#rows input')); }
+  // Drawn again with the selection where it was; never under what is being typed.
+  function paint() {
+    var on = document.activeElement;
+    header();
+    if (view !== 'networks' && JSON.stringify(build()) !== JSON.stringify(rows)) draw(on && on.id);
+  }
+
+  function hint(r) {
+    el('hint-title').textContent = r.label;
+    el('hint-body').textContent = r.hint || '';
+    el('hint-warn').textContent = r.warn || '';
+    el('hint-act').textContent = r.press || '';
+    el('hint-qr').hidden = !r.url;
+    if (!r.url) return;
+    el('url').textContent = r.url.replace('http://', '');
+    if (window.qrDraw(el('qr'), r.url)) el('qr').removeAttribute('hidden'); else el('qr').setAttribute('hidden', '');
+  }
+
+  function refresh() {
+    if (refreshing) return;
     refreshing = true;
     request('status', {}, function (err, data) {
       refreshing = false;
-      if (err) { el('notice').textContent = err; el('status').textContent = ''; focus(document.activeElement); if (done) done(false); return; }
+      if (err) { notice(err); if (!loaded) draw(); return; }
+      var first = !loaded;
+      if (first) notice();
+      loaded = true;
       profiles = data.profiles || [];
       active = data.active || '';
       answered = !!data.answered;
-      if (!current()) selected = active || (profiles.length ? profiles[0].id : '');
-      paint();
-      if (done) done(true, data);
+      if (upload.key && data.uploaded === upload.key) { upload = { key: '', url: '', until: 0 }; notice(t('Added')); }
+      if (upload.key && Date.now() > upload.until) { upload = { key: '', url: '', until: 0 }; notice(t('The address expired. Choose Add profile again.')); }
+      if (first) draw(); else paint();
     });
   }
 
-  function close() {
-    var old = modal;
-    modal = '';
-    epoch++;
-    clearInterval(poll);
-    el('shade').hidden = true;
-    if (old === 'upload' && uploadKey) request('close-upload', { id: uploadKey }, function () {});
-    uploadKey = '';
-    focus(returnFocus);
-  }
-  function open(kind, title, detail, confirm) {
-    returnFocus = document.activeElement;
-    modal = kind;
-    epoch++;
-    el('shade').hidden = false;
-    el('title').textContent = title;
-    el('detail').textContent = detail;
-    el('url').textContent = el('problem').textContent = '';
-    el('list').hidden = kind !== 'networks';
-    el('confirm').hidden = !confirm;
-    el('confirm').textContent = confirm || '';
-    el('cancel').textContent = confirm ? t('Cancel') : t('Close');
-    el('cancel').focus();
-  }
-  // Runs one change at a time; the reply's error goes to say, none when it worked.
-  function change(action, payload, say) {
-    if (busy) return;
+  // One change at a time; done is called when it worked.
+  function change(action, payload, done) {
     busy = true;
-    say(t('Working…'));
+    notice(t('Working…'));
     request(action, payload, function (err) {
       busy = false;
-      say(err || '', !err);
+      notice(err);
+      if (!err && done) done();
       refresh();
     });
   }
-  function notice(text) { el('notice').textContent = text; }
 
-  el('connect').onclick = function () { change(active ? 'disconnect' : 'connect', { id: active ? '' : selected }, notice); };
-  el('delete').onclick = function () {
-    var p = current();
-    if (p && !busy) open('delete', t('Delete {0}?', p.name), '', t('Delete'));
-  };
-  el('networks').onclick = function () {
-    var p = current();
-    if (!p || busy) return;
-    open('networks', t('Only these networks'), t('Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.'), t('Save'));
-    el('list').value = (p.networks || []).join(', ');
-    el('list').focus();
-  };
-  el('confirm').onclick = function () {
-    if (modal === 'delete') { close(); change('delete', { id: selected }, notice); return; }
-    change('networks', { id: selected, networks: el('list').value }, function (text, ok) {
-      el('problem').textContent = text;
-      if (ok) close();
-    });
-  };
-  el('cancel').onclick = close;
-  el('retry').onclick = function () { if (!busy) { notice(''); refresh(); } };
-  el('add').onclick = function () {
-    if (busy) return;
-    open('upload', t('Add a VPN profile'), t('Working…'));
-    var mine = epoch;
+  function toggleUpload() {
+    if (upload.key) {
+      request('close-upload', { id: upload.key }, function () {});
+      upload = { key: '', url: '', until: 0 };
+      return paint();
+    }
+    busy = true;
+    notice(t('Working…'));
     request('upload', {}, function (err, data) {
-      if (mine !== epoch) { if (data && data.session) request('close-upload', { id: data.session }, function () {}); return; }
-      if (err) { el('detail').textContent = err; return; }
-      uploadKey = data.session;
-      el('url').textContent = data.url;
-      el('detail').textContent = t('Open this address on a computer or phone on the same network and choose your .conf files. It works once, for 10 minutes.');
-      var deadline = Date.now() + 600000;
-      poll = setInterval(function () {
-        if (Date.now() > deadline) {
-          clearInterval(poll);
-          el('url').textContent = '';
-          el('detail').textContent = t('The address expired. Choose Add profile again.');
-          return;
-        }
-        refresh(function (ok, status) { if (mine === epoch && ok && status.uploaded === data.session) close(); });
-      }, 1800);
+      busy = false;
+      notice(err);
+      if (err) return;
+      upload = { key: data.session, url: data.url, until: Date.now() + 600000 };
+      paint();
     });
-  };
+  }
 
-  function move(k) {
-    var b = buttons(), at = b.indexOf(document.activeElement), rows = modal ? 0 : el('profiles').children.length;
-    if (!b.length) return;
-    var rtl = document.documentElement.dir === 'rtl', back = k === UP || k === (rtl ? RIGHT : LEFT);
-    var next = at + (back ? -1 : 1);
-    if (rows && at >= 0 && at < rows && k === (rtl ? LEFT : RIGHT)) next = rows;
-    if (rows && at >= rows && k === UP) next = Math.max(0, profiles.map(function (p) { return p.id; }).indexOf(selected));
-    b[Math.min(b.length - 1, Math.max(0, next))].focus();
+  function goBack() {
+    if (view !== 'list') { show(view === 'networks' ? 'profile' : 'list', chosen); return; }
+    if (window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack();
   }
   document.addEventListener('keydown', function (e) {
-    var k = e.keyCode, typing = document.activeElement === el('list');
-    if (BACK.indexOf(k) >= 0) {
-      e.preventDefault();
-      if (modal) close(); else if (window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack();
-    } else if (k === OK) {
-      e.preventDefault();
-      if (typing) el('confirm').focus();
-      else if (!e.repeat && buttons().indexOf(document.activeElement) >= 0) document.activeElement.click();
-    } else if (k >= LEFT && k <= DOWN && !(typing && (k === LEFT || k === RIGHT))) {
-      e.preventDefault();
-      move(k);
-    }
+    var k = e.keyCode, on = document.activeElement, typing = on && on.id === 'typed', all = stops(), at = all.indexOf(on);
+    var out = document.documentElement.dir === 'rtl' ? RIGHT : LEFT;
+    if (BACK.indexOf(k) >= 0) goBack();
+    else if (k === OK) {
+      if (typing) el('save').focus(); else if (!e.repeat && at >= 0) on.click();
+    } else if (k === UP || k === DOWN) {
+      if (all.length) all[Math.min(all.length - 1, Math.max(0, at + (k === UP ? -1 : 1)))].focus();
+    } else if (typing || (k !== LEFT && k !== RIGHT)) return;
+    else if (k === out && view !== 'list') goBack();
+    e.preventDefault();
   });
-  // "Waiting for the VPN server" turns into "Connected" by itself.
-  setInterval(function () { if (active && !answered && !busy && !modal) refresh(); }, 3000);
+  // Follows what Glasshouse changes, and "Waiting for the VPN server" turning into "Connected".
+  setInterval(function () { if (!busy && !document.hidden) refresh(); }, 3000);
 
   pickLanguage();
   refresh();

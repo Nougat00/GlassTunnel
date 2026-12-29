@@ -16,10 +16,15 @@ import (
 )
 
 var form = template.Must(template.New("form").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlassTunnel</title>
-<style>:root{color-scheme:dark}body{font:18px/1.5 system-ui,sans-serif;background:#0b0f14;color:#eef3f7;max-width:32em;margin:8vh auto;padding:24px}h1{font-weight:500}label{display:block;margin:1.6em 0 .4em}input,button{font:inherit;color:inherit}input[type=text]{width:100%;box-sizing:border-box;background:#151c24;border:1px solid #33404d;border-radius:8px;padding:.6em}small{color:#a8b5c1}button{margin-top:2em;background:#8fd3ff;color:#06141f;border:0;border-radius:999px;padding:.7em 1.6em}.bad{color:#ffb4a8}</style>
-<h1>{{call .T "Add a VPN profile"}}</h1>{{range .Errors}}<p class="bad" role="alert">{{.}}</p>{{end}}{{if .Added}}<p role="status">{{call .T "Added"}}: {{.Added}}</p>{{end}}{{if not .Done}}
+<meta name="theme-color" content="#000000">
+<style>*{box-sizing:border-box;margin:0;padding:0}html{background:#000;color:#fff;color-scheme:dark}body{font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:max(12vh,env(safe-area-inset-top)) 22px 40px;max-width:420px;margin:0 auto}
+.mark{display:block;height:34px;margin:0 0 22px}h1{font-weight:400;font-size:26px;line-height:1.2;margin:0 0 8px}p{margin-top:16px;overflow-wrap:anywhere}label{display:block;font-size:14px;color:rgba(255,255,255,.7);margin:22px 0 6px}
+input{width:100%;font:inherit;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:12px 14px}input:focus{outline:none;border-color:#1ec15f}input::file-selector-button{font:inherit;color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:6px;padding:6px 12px;margin-inline-end:12px}
+small{display:block;font-size:14px;color:rgba(255,255,255,.65);margin-top:8px}button{width:100%;margin-top:24px;font:inherit;font-weight:500;color:#000;background:#1ec15f;border:0;border-radius:8px;padding:14px;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}.bad{color:#ff8a80}.done{color:#1ec15f}</style>
+<svg class="mark" viewBox="124 102 264 294" role="img" aria-label="GlassTunnel"><path d="M144 376V210L256 122L368 210V376M218 376V290a38 38 0 0 1 76 0V376" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<h1>{{call .T "Add a VPN profile"}}</h1>{{range .Errors}}<p class="bad" role="alert">{{.}}</p>{{end}}{{if .Added}}<p class="done" role="status">{{call .T "Added"}}: {{.Added}}</p>{{end}}{{if not .Done}}
 <form method="post" enctype="multipart/form-data"><label for="f">{{call .T "Choose WireGuard or AmneziaWG .conf files."}}</label><input id="f" type="file" name="profile" accept=".conf" multiple required>
-<label for="n">{{call .T "Only these networks"}}</label><input id="n" type="text" name="networks" value="{{.Networks}}" autocomplete="off" autocapitalize="off" spellcheck="false"><small>{{call .T "Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile."}}</small><br>
+<label for="n">{{call .T "Only these networks"}}</label><input id="n" type="text" name="networks" value="{{.Networks}}" autocomplete="off" autocapitalize="off" spellcheck="false"><small>{{call .T "Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile."}}</small>
 <button>{{call .T "Upload"}}</button></form>{{end}}</html>`))
 
 // maxFiles is about how many profiles one upload may hold.
