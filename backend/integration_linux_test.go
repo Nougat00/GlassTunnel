@@ -390,7 +390,7 @@ func TestController(t *testing.T) {
 	if took > 100*time.Millisecond || took2 > 100*time.Millisecond {
 		t.Fatal("slow")
 	}
-	speed(t)
+	rest := speed(t)
 	show(t, "com.webos.app.home")
 	expect(t, "on the way through Home", "A")
 	show(t, "app.other")
@@ -407,6 +407,15 @@ func TestController(t *testing.T) {
 		t.Fatal("up in standby")
 	}
 	expect(t, "standby", "R")
+	// What the download took is given back. While tunnels are up, how much they
+	// keep depends on the system.
+	for i := 0; memory(t, "VmRSS:") > rest*5/4; i++ {
+		if i > 350 {
+			t.Fatal("memory is kept: ", memory(t, "VmRSS:"), " kB, at rest it was ", rest)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("memory %d kB in standby", memory(t, "VmRSS:"))
 	say(t, powerFile, `{"state": "Active", "returnValue": true}`)
 	time.Sleep(1200 * time.Millisecond)
 	expect(t, "awake", "B")
@@ -450,16 +459,6 @@ func TestController(t *testing.T) {
 	expect(t, "an app over it", "B")
 	show(t, "app.other")
 	expect(t, "back", "A")
-
-	// What the download took is given back once it is over.
-	most := memory(t, "VmHWM:")
-	for i := 0; memory(t, "VmRSS:") > most/2; i++ {
-		if i > 350 {
-			t.Fatal("memory is kept: ", memory(t, "VmRSS:"), " kB of ", most)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Logf("memory %d kB afterwards", memory(t, "VmRSS:"))
 
 	// A controller that is killed leaves the TV with its own network, and the
 	// next one goes on where it was.
@@ -550,8 +549,9 @@ func controller(t testing.TB) int {
 	return 0
 }
 
-// speed downloads as fast as it can, and looks at what that takes.
-func speed(t *testing.T) {
+// speed downloads as fast as it can, and looks at what that takes. It returns
+// the memory taken before, in kB.
+func speed(t *testing.T) int {
 	idle := memory(t, "VmRSS:")
 	at := time.Now()
 	r, e := http.Get("http://" + web + "/much")
@@ -559,6 +559,7 @@ func speed(t *testing.T) {
 	n, _ := io.Copy(io.Discard, r.Body)
 	r.Body.Close()
 	t.Logf("%.0f Mbit/s down; memory %d kB at rest, %d kB at most", float64(n)*8/1e6/time.Since(at).Seconds(), idle, memory(t, "VmHWM:"))
+	return idle
 }
 
 // memory is what the controller takes now (VmRSS:) or took at most (VmHWM:), in kB.
