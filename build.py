@@ -23,7 +23,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-GO = "go1.25.4"
+GO = "go1.26.12"
 SOURCE = "https://github.com/Nougat00/GlassTunnel"
 ENGINE = "github.com/amnezia-vpn/amneziawg-go/v3"
 # The engine's one change: it keeps packets without a limit, for which a TV has
