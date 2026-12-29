@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Build the webOS IPK on macOS or Linux.
 
-    python3 build.py                              dist/*.ipk
+    python3 build.py                              dist/*.ipk, and its manifest
     python3 build.py --test                       the Go tests that need no Linux
     python3 build.py --for-linux-test DIR ARCH    for tests/linux.sh
 
 Compiles the controller with Go, which fetches the version named below by
 itself, puts the translations where the app reads them, and packs both. The
-same source gives the same files in the package.
+manifest is what Homebrew Channel and Glasshouse install a release by. The same
+source gives the same files in the package.
 """
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -22,6 +24,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 GO = "go1.25.4"
+SOURCE = "https://github.com/Nougat00/GlassTunnel"
 ENGINE = "github.com/amnezia-vpn/amneziawg-go/v3"
 # The engine's one change: it keeps packets without a limit, for which a TV has
 # too little memory. Each version of it has to have the line as it is here.
@@ -122,6 +125,13 @@ webOS-Package-Format-Version: 2
             package.write(data)
             if len(data) % 2:
                 package.write(b"\n")
+    manifest = {
+        "id": app_id, "version": version, "type": app["type"], "title": app["title"], "appDescription": app["appDescription"],
+        "iconUri": SOURCE.replace("github.com", "raw.githubusercontent.com") + "/main/app/assets/largeIcon.png",
+        "sourceUrl": SOURCE, "rootRequired": True,
+        "ipkUrl": out.name, "ipkHash": {"sha256": hashlib.sha256(out.read_bytes()).hexdigest()},
+    }
+    (ROOT / "dist" / f"{app_id}.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(out)
 
 

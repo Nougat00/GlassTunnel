@@ -14,11 +14,28 @@ Say which TV and webOS version you have, what you did and what happened. Leave o
 
 | Folder | What is in it |
 | :-- | :-- |
-| `backend` | The controller, in Go: profiles, tunnels, routes, DNS and following the app on screen |
+| `backend` | The controller, in Go; its files are below |
 | `backend/i18n` | Translations, from English to each language, one file a language |
 | `service` | The Luna service between the app, or Glasshouse, and the controller |
 | `app` | The app on the TV |
 | `tests`, `build.py` | Tests and the build |
+
+In `backend`:
+
+| File | What is in it |
+| :-- | :-- |
+| `main.go` | The command line, and how the program starts |
+| `server.go` | The controller's socket, and the work it does by itself |
+| `control.go` | Which tunnels are up and in use, and what a request does |
+| `apps.go` | Which app uses which profile, and following the app on screen |
+| `profiles.go`, `profile/` | The profiles on the TV, and reading a `.conf` file |
+| `tunnel.go`, `pipe.go` | One tunnel, and keeping connections on the tunnel they were opened on |
+| `net.go` | Routes, firewall and DNS |
+| `upload.go`, `upload.html` | The page that takes files |
+
+A request goes from the app or Glasshouse through `service/service.js` to `server.go`, and from there to `control.go`.
+
+The app has the look of Glasshouse's TV app, and the two use the same words for the same things. Keep it that way.
 
 ## Changing something
 
@@ -31,5 +48,10 @@ A few things to keep to:
 - The app and the service run on old TVs too: write them in ES5, without libraries.
 - New or changed English text needs its translation in every file in `backend/i18n`.
 - Keys and servers' addresses must never reach a log, an answer or a command line.
+
+## Making a release
+
+1. Set the version in `app/appinfo.json` and push a tag of the same name, such as `v1.2.0`. The tests run, and GitHub makes a draft release with the package and its manifest.
+2. Install that package on a TV, and publish the draft once it works.
 
 What you contribute is under the [MIT licence](LICENSE), as the rest is.

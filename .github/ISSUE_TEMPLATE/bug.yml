@@ -1,0 +1,32 @@
+name: Something doesn't work
+description: A problem with GlassTunnel on your TV
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Leave out your .conf file**: it holds your keys."
+  - type: input
+    id: tv
+    attributes:
+      label: TV and webOS version
+      placeholder: OLED65C31LA, webOS 11.2.0
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: GlassTunnel version, and Glasshouse's if you use it
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: What the controller says
+      description: "If you can use SSH: the answer to `glasstunnel status`, as in CONTRIBUTING. It names your profiles and networks, so change those if you like."
+      render: json
