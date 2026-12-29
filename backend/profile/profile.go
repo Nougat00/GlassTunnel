@@ -34,7 +34,6 @@ type Settings struct {
 	Peers                  []Peer
 	Addresses, Routes, DNS []string
 	MTU                    int
-	AWG                    bool
 }
 
 // Peer is a VPN server. Host is left to be looked up when the tunnel starts.
@@ -190,7 +189,6 @@ func (p *Settings) own(name, v string) error {
 	if v == "" {
 		return Fail{Invalid, name}
 	}
-	p.AWG = p.AWG || k != "listenport"
 	p.Device += to + "=" + v + "\n"
 	return nil
 }

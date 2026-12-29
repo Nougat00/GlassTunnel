@@ -11,9 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,9 +24,6 @@ const appID = "io.github.nougat00.glasstunnel"
 const state = "/var/lib/webosbrew/glasstunnel"
 const profiles = state + "/profiles"
 const run = "/var/run/glasstunnel"
-
-// Koster, which GlassTunnel grew out of, keeps its profiles here.
-const koster = "/var/lib/webosbrew/koster/profiles"
 
 // The messages of the controller itself; those about a profile are in profile/.
 const (
@@ -47,24 +42,7 @@ func failed(why string) error {
 	return profile.Fail{Key: notStarted}
 }
 
-type entry struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Networks []string `json:"networks"`
-	// off, ready, waiting for the server, or connected.
-	State string `json:"state"`
-	// Used is whether traffic is sent to it.
-	Used bool `json:"used"`
-	// Wide is whether it takes the TV's other traffic too, not only its networks.
-	Wide bool  `json:"wide"`
-	Down int64 `json:"down"`
-	Up   int64 `json:"up"`
-	// Problem is why it is not up, as error and key are.
-	Problem string `json:"problem,omitempty"`
-}
 type result map[string]interface{}
-
-var idOK = regexp.MustCompile("^[a-zA-Z0-9_-]{1,80}$")
 
 func token(n int) string {
 	b := make([]byte, n)
@@ -100,60 +78,6 @@ func programFile() string {
 	return file
 }
 func read(file string) string { b, _ := os.ReadFile(file); return strings.TrimSpace(string(b)) }
-func list() ([]entry, error) {
-	entries, e := os.ReadDir(profiles)
-	if e != nil {
-		return nil, e
-	}
-	ps := []entry{}
-	for _, f := range entries {
-		id := strings.TrimSuffix(f.Name(), ".conf")
-		if id == f.Name() || !idOK.MatchString(id) {
-			continue
-		}
-		name := read(profiles + "/" + id + ".name")
-		if name == "" {
-			name = id
-		}
-		networks, _ := profile.Networks(read(profiles + "/" + id + ".networks"))
-		ps = append(ps, entry{ID: id, Name: name, Networks: networks, State: "off"})
-	}
-	sort.Slice(ps, func(i, j int) bool {
-		if ps[i].Name != ps[j].Name {
-			return ps[i].Name < ps[j].Name
-		}
-		return ps[i].ID < ps[j].ID
-	})
-	return ps, nil
-}
-
-// migrate copies Koster's profiles once, leaving Koster's own as they are.
-func migrate() error {
-	if read(state+"/migration") != "" {
-		return nil
-	}
-	files, e := os.ReadDir(koster)
-	if e != nil && !os.IsNotExist(e) {
-		return e
-	}
-	for _, f := range files {
-		id := strings.TrimSuffix(f.Name(), ".conf")
-		if id == f.Name() || !idOK.MatchString(id) {
-			continue
-		}
-		data, e := os.ReadFile(koster + "/" + id + ".conf")
-		if e != nil {
-			return e
-		}
-		if e = save(profiles+"/"+id+".name", []byte(read(koster+"/"+id+".name"))); e != nil {
-			return e
-		}
-		if e = save(profiles+"/"+id+".conf", data); e != nil {
-			return e
-		}
-	}
-	return save(state+"/migration", []byte("1"))
-}
 
 // cmd runs a program, which is given up on after a while: a name that does not
 // resolve would otherwise hold the lock, and Disconnect with it.

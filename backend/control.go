@@ -1,50 +1,16 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"os"
-	"os/signal"
-	"runtime/debug"
 	"slices"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"glasstunnel/profile"
-
-	"github.com/vishvananda/netlink"
 )
-
-// One controller runs while any tunnel is up, and holds them all, so changing
-// which VPN is used is only a change of routes. Programs talk to it over this
-// socket: a request on a line, as JSON, and the answer on a line. The command
-// line does the same, starting the controller when it is not running.
-const socket = run + "/control"
-
-const maxConf = 200 << 10
-
-var badFile = profile.Fail{Key: "Choose a .conf file under 200 KB."}
-
-type request struct {
-	Do    string `json:"do"`
-	ID    string `json:"id"`
-	Value string `json:"value"`
-	// add
-	Name string `json:"name"`
-	Conf string `json:"conf"`
-	// assign and prepare; the profile for assign is ID.
-	App string `json:"app"`
-	// prepare: how many milliseconds to give the profile's server to answer.
-	Wait int `json:"wait"`
-	// The language errors are wanted in, for a program without translations.
-	Lang string `json:"lang"`
-}
 
 // need is what is needed at the moment: the profiles to have up, those of them
 // to use, the one of the app in front, which comes first, and the one for
@@ -104,9 +70,33 @@ func (c *control) using() []string {
 func (c *control) settle() error {
 	use := c.using()
 	want := append(slices.Clone(use), c.apps.Ready...)
-	changed := false
-	var first error
-	for _, id := range want {
+	started, first := c.start(want)
+	ended := c.release(want)
+	changed := started || len(ended) > 0
+	if changed {
+		c.introduce()
+	}
+	if e := c.direct(use); e != nil && first == nil {
+		first = e
+	}
+	for _, t := range ended {
+		t.close()
+	}
+	if changed {
+		// Beside the work: it takes longer than all the rest, and no app waits for it.
+		select {
+		case <-c.wall:
+		default:
+		}
+		c.wall <- slices.Clone(c.tunnels)
+	}
+	return first
+}
+
+// start brings up the profiles that are not up yet. It says whether any was
+// started, and what kept the first of them all from it.
+func (c *control) start(want []string) (started bool, first error) {
+	for i, id := range want {
 		if c.get(id) != nil {
 			continue
 		}
@@ -120,50 +110,58 @@ func (c *control) settle() error {
 		t, e := up(id, c.device, numbers, taken)
 		if e != nil {
 			c.problem[id] = e
-			if id == want[0] {
+			if i == 0 {
 				first = e
 			}
 			continue
 		}
 		delete(c.problem, id)
 		c.tunnels = append(c.tunnels, t)
-		changed = true
+		started = true
 	}
-	drop := []*tunnel{}
-	keep := []*tunnel{}
-	for _, t := range c.tunnels {
-		if slices.Contains(want, t.id) {
-			keep = append(keep, t)
-		} else {
-			drop = append(drop, t)
-		}
-	}
-	c.tunnels = keep
-	changed = changed || len(drop) > 0
-	if changed {
-		all := map[netip.Addr]*pipe{}
-		dns := false
-		for _, t := range c.tunnels {
-			for _, p := range t.pipe.pairs {
-				all[p.here] = t.pipe
-			}
-			dns = dns || t.set.Wide() && len(t.set.DNS) > 0
-		}
-		owners.Store(&all)
-		if dns && c.stop == nil {
-			readDNS()
-			stop, e := pointDNS()
-			if e != nil {
-				fmt.Fprintln(os.Stderr, "DNS:", e)
-			}
-			c.stop = stop
-		}
-		if !dns && c.stop != nil {
-			c.stop()
-			c.stop = nil
-		}
-	}
+	return started, first
+}
 
+// release takes the tunnels that are no longer wanted off the list. They are
+// closed once nothing is sent to them.
+func (c *control) release(want []string) (ended []*tunnel) {
+	c.tunnels = slices.DeleteFunc(c.tunnels, func(t *tunnel) bool {
+		if slices.Contains(want, t.id) {
+			return false
+		}
+		ended = append(ended, t)
+		return true
+	})
+	return ended
+}
+
+// introduce tells the tunnels of each other's addresses, and has the TV ask the
+// controller for names while a VPN has DNS servers of its own.
+func (c *control) introduce() {
+	all, dns := map[netip.Addr]*pipe{}, false
+	for _, t := range c.tunnels {
+		for _, p := range t.pipe.pairs {
+			all[p.here] = t.pipe
+		}
+		dns = dns || t.set.Wide() && len(t.set.DNS) > 0
+	}
+	owners.Store(&all)
+	if dns && c.stop == nil {
+		readDNS()
+		stop, e := pointDNS()
+		if e != nil {
+			fmt.Fprintln(os.Stderr, "DNS:", e)
+		}
+		c.stop = stop
+	}
+	if !dns && c.stop != nil {
+		c.stop()
+		c.stop = nil
+	}
+}
+
+// direct sends the TV's traffic and questions for names to the profiles in use.
+func (c *control) direct(use []string) error {
 	var wide *tunnel
 	order := []*tunnel{}
 	for i, id := range use {
@@ -181,27 +179,14 @@ func (c *control) settle() error {
 			t.greet()
 		}
 	}
-	c.used = slices.DeleteFunc(slices.Clone(order), func(t *tunnel) bool { return t.set.Wide() && t != wide })
+	// One of those that would take everything is enough.
+	c.used = slices.DeleteFunc(order, func(t *tunnel) bool { return t.set.Wide() && t != wide })
 	var dns *upstream
 	if wide != nil && len(wide.set.DNS) > 0 {
 		dns = &upstream{wide.set.DNS, wide.name}
 	}
 	vpnDNS.Store(dns)
-	if e := c.have.apply(plan(order, wide)); e != nil && first == nil {
-		first = e
-	}
-	for _, t := range drop {
-		t.close()
-	}
-	if changed {
-		// Beside the work: it takes longer than all the rest, and no app waits for it.
-		select {
-		case <-c.wall:
-		default:
-		}
-		c.wall <- slices.Clone(c.tunnels)
-	}
-	return first
+	return c.have.apply(plan(c.used, wide))
 }
 
 func (c *control) status(say voice) (result, error) {
@@ -286,24 +271,7 @@ func (c *control) change(q request) error {
 	case "add":
 		return add(q.Name, q.Conf, q.Value)
 	case "upload":
-		c.closePage()
-		p, e := openUpload(add, func(key string) {
-			c.Lock()
-			defer c.Unlock()
-			c.taken = key
-			c.closePage()
-		})
-		c.page = p
-		if e == nil {
-			time.AfterFunc(10*time.Minute, func() {
-				c.Lock()
-				defer c.Unlock()
-				if c.page == p {
-					c.closePage()
-				}
-			})
-		}
-		return e
+		return c.openPage()
 	case "close-upload":
 		if c.page != nil && c.page.key == q.ID {
 			c.closePage()
@@ -341,24 +309,34 @@ func (c *control) change(q request) error {
 		}
 		return save(file+".name", []byte(name))
 	case "networks":
-		if e := setNetworks(file, q.Value); e != nil {
-			return e
-		}
-		if c.get(q.ID) != nil {
-			c.without(q.ID)
-			return c.want()
-		}
-		delete(c.problem, q.ID)
-		return nil
+		return c.limit(q.ID, q.Value)
 	}
-	// delete
+	return c.remove(q.ID)
+}
+
+// limit sets the networks a profile is for, also while it is up.
+func (c *control) limit(id, networks string) error {
+	if e := setNetworks(profiles+"/"+id, networks); e != nil {
+		return e
+	}
+	if c.get(id) != nil {
+		c.without(id)
+		return c.want()
+	}
+	delete(c.problem, id)
+	return nil
+}
+
+// remove deletes a profile, and takes it out of the choices.
+func (c *control) remove(id string) error {
+	file := profiles + "/" + id
 	if e := os.Remove(file + ".conf"); e != nil {
 		return e
 	}
 	os.Remove(file + ".name")
 	os.Remove(file + ".networks")
-	delete(c.problem, q.ID)
-	if e := c.forget(q.ID); e != nil {
+	delete(c.problem, id)
+	if e := c.forget(id); e != nil {
 		return e
 	}
 	return c.want()
@@ -379,278 +357,34 @@ func (c *control) without(id string) {
 	c.apps.Use, c.apps.Ready = other(c.apps.Use), other(c.apps.Ready)
 	c.settle()
 }
+
+// openPage opens a page that takes files once, for ten minutes, in place of the
+// one before it.
+func (c *control) openPage() error {
+	c.closePage()
+	p, e := openUpload(add, func(key string) {
+		c.Lock()
+		defer c.Unlock()
+		c.taken = key
+		c.closePage()
+	})
+	if e != nil {
+		return e
+	}
+	c.page = p
+	time.AfterFunc(10*time.Minute, func() {
+		c.Lock()
+		defer c.Unlock()
+		if c.page == p {
+			c.closePage()
+		}
+	})
+	return nil
+}
 func (c *control) closePage() {
 	if c.page != nil {
 		// From the page's own request, which has to end first.
 		go c.page.close()
 		c.page = nil
 	}
-}
-
-// title is a name fit to show: one line, not too long.
-func title(s string) string {
-	s = strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
-	if r := []rune(s); len(r) > 60 {
-		s = string(r[:60])
-	}
-	return s
-}
-
-// add keeps a new profile once it is known to be good.
-func add(name, conf, networks string) error {
-	if len(conf) == 0 || len(conf) > maxConf {
-		return badFile
-	}
-	p, e := profile.Parse(conf)
-	if e != nil {
-		return e
-	}
-	only, e := profile.Networks(networks)
-	if e == nil {
-		e = p.Limit(only, localNetworks())
-	}
-	if e != nil {
-		return e
-	}
-	if name = title(name); name == "" {
-		name = "VPN"
-	}
-	file := profiles + "/" + token(8)
-	if e = save(file+".name", []byte(name)); e == nil && len(only) > 0 {
-		e = save(file+".networks", []byte(strings.Join(only, " ")))
-	}
-	// Last, as a profile is listed by its .conf.
-	if e == nil {
-		e = save(file+".conf", []byte(conf))
-	}
-	return e
-}
-
-// setNetworks keeps the networks a profile is limited to; none lifts the limit.
-func setNetworks(file, text string) error {
-	networks, e := profile.Networks(text)
-	if e != nil {
-		return e
-	}
-	raw, e := os.ReadFile(file + ".conf")
-	if e != nil {
-		return e
-	}
-	p, e := profile.Parse(string(raw))
-	if e != nil {
-		return e
-	}
-	if e = p.Limit(networks, localNetworks()); e != nil {
-		return e
-	}
-	if len(networks) == 0 {
-		if e = os.Remove(file + ".networks"); os.IsNotExist(e) {
-			e = nil
-		}
-		return e
-	}
-	return save(file+".networks", []byte(strings.Join(networks, " ")))
-}
-
-// serve is the controller. It ends by itself a while after it has nothing to do.
-func serve() error {
-	for _, p := range []string{profiles, run} {
-		if e := os.MkdirAll(p, 0700); e != nil {
-			return e
-		}
-	}
-	lock, e := os.OpenFile(run+"/lock", os.O_CREATE|os.O_RDWR, 0600)
-	if e != nil {
-		return e
-	}
-	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
-		// Another was started at the same moment.
-		return nil
-	}
-	if e = migrate(); e != nil {
-		return e
-	}
-	debug.SetGCPercent(50)
-	debug.SetMemoryLimit(96 << 20)
-	sweep()
-	c := &control{have: routes{}, problem: map[string]error{}, last: time.Now(), device: physical(), wall: make(chan []*tunnel, 1)}
-	os.Remove(socket)
-	l, e := net.Listen("unix", socket)
-	if e != nil {
-		return e
-	}
-	go func() {
-		for t := range c.wall {
-			firewall(t)
-		}
-	}()
-	c.choices = readChoices()
-	// The boot script goes with an uninstalled app, the choices stay.
-	if c.choices.any() {
-		c.keep()
-	}
-	c.Lock()
-	c.follow()
-	c.want()
-	c.Unlock()
-	go c.watch()
-	end := make(chan os.Signal, 1)
-	signal.Notify(end, syscall.SIGTERM, syscall.SIGINT)
-	signal.Ignore(syscall.SIGHUP, syscall.SIGPIPE)
-	go c.tend(end)
-	go func() {
-		for {
-			conn, e := l.Accept()
-			if e != nil {
-				return
-			}
-			go c.talk(conn)
-		}
-	}()
-	<-end
-	c.Lock()
-	l.Close()
-	again := c.choices.any()
-	c.choices = choices{}
-	c.follow()
-	c.apps = need{}
-	c.settle()
-	sweep()
-	// After an update of the app, its new controller goes on.
-	if file := programFile(); again && c.updated && file != "" {
-		lock.Close()
-		return spawn(file, "run")
-	}
-	return nil
-}
-
-func (c *control) talk(conn net.Conn) {
-	defer conn.Close()
-	in := bufio.NewReaderSize(conn, 64<<10)
-	for {
-		line, e := in.ReadBytes('\n')
-		if e != nil {
-			return
-		}
-		var q request
-		var r result
-		if e = json.Unmarshal(line, &q); e == nil {
-			r, e = c.handle(q)
-		}
-		if json.NewEncoder(conn).Encode(answer(r, e, speak(q.Lang))) != nil {
-			return
-		}
-	}
-}
-
-// watch follows the TV from one network to another, as from Wi-Fi to a cable.
-func (c *control) watch() {
-	changes := make(chan netlink.RouteUpdate, 64)
-	if netlink.RouteSubscribe(changes, nil) != nil {
-		return
-	}
-	for range changes {
-		time.Sleep(300 * time.Millisecond)
-		for len(changes) > 0 {
-			<-changes
-		}
-		now := physical()
-		c.Lock()
-		if now != c.device {
-			c.device = now
-			for _, t := range c.tunnels {
-				t.bind.use(now)
-				if now != "" {
-					t.greet()
-				}
-			}
-		}
-		c.Unlock()
-	}
-}
-
-// tend looks a server up again when it has stopped answering, and ends a
-// controller with nothing to do.
-func (c *control) tend(end chan os.Signal) {
-	missing := 0
-	for range time.Tick(15 * time.Second) {
-		c.Lock()
-		use := c.using()
-		var silent []*tunnel
-		for _, t := range c.tunnels {
-			if slices.Contains(use, t.id) && time.Since(t.seen()) > 150*time.Second {
-				silent = append(silent, t)
-			}
-		}
-		// One that could not start, as before the TV had its network, is tried again.
-		for _, id := range append(use, c.apps.Ready...) {
-			if c.get(id) == nil {
-				c.settle()
-				break
-			}
-		}
-		idle := c.page == nil && time.Since(c.last) > time.Minute
-		// The app was updated, or removed: then it is gone for more than a moment.
-		c.updated = strings.HasSuffix(linked("/proc/self/exe"), " (deleted)")
-		if programFile() == "" {
-			missing++
-		} else {
-			missing = 0
-		}
-		if missing > 2 || idle && (!c.choices.any() && len(c.tunnels) == 0 || c.updated && len(c.used) == 0) {
-			select {
-			case end <- syscall.SIGTERM:
-			default:
-			}
-		}
-		c.Unlock()
-		for _, t := range silent {
-			t.again()
-		}
-	}
-}
-
-// ask sends a request to the controller, starting it first where needed.
-func ask(q request) (result, error) {
-	var last error
-	// Twice, as an idle controller may be ending just now.
-	for try := 0; try < 2; try++ {
-		conn, e := reach()
-		if e != nil {
-			return nil, failed(e.Error())
-		}
-		conn.SetDeadline(time.Now().Add(35 * time.Second))
-		r := result{}
-		if last = json.NewEncoder(conn).Encode(q); last == nil {
-			last = json.NewDecoder(conn).Decode(&r)
-		}
-		conn.Close()
-		if last == nil {
-			return r, nil
-		}
-	}
-	return nil, last
-}
-func reach() (net.Conn, error) {
-	conn, e := net.Dial("unix", socket)
-	if e == nil {
-		return conn, nil
-	}
-	self, e := os.Executable()
-	if e != nil {
-		return nil, e
-	}
-	for i := 0; i < 250; i++ {
-		// Again now and then: one that was ending may have held the lock.
-		if i%50 == 0 {
-			if e = spawn(self, "run"); e != nil {
-				return nil, e
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-		if conn, e = net.Dial("unix", socket); e == nil {
-			return conn, nil
-		}
-	}
-	return nil, e
 }

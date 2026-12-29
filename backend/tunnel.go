@@ -90,23 +90,6 @@ func (b *bind) tie() {
 	}
 }
 
-// load reads a profile and limits it to the networks chosen for it.
-func load(id string) (profile.Settings, error) {
-	raw, e := os.ReadFile(profiles + "/" + id + ".conf")
-	if e != nil {
-		return profile.Settings{}, profile.Fail{Key: notFound}
-	}
-	p, e := profile.Parse(string(raw))
-	if e != nil {
-		return p, e
-	}
-	networks, e := profile.Networks(read(profiles + "/" + id + ".networks"))
-	if e != nil {
-		return p, e
-	}
-	return p, p.Limit(networks, localNetworks())
-}
-
 // tunDevice makes sure there is /dev/net/tun.
 func tunDevice() error {
 	if _, e := os.Stat("/dev/net/tun"); os.IsNotExist(e) {

@@ -74,9 +74,6 @@ const nowhere = -1
 func plan(using []*tunnel, wide *tunnel) routes {
 	want := routes{}
 	for _, t := range using {
-		if t.set.Wide() && t != wide {
-			continue
-		}
 		for _, r := range t.set.Routes {
 			parts := []string{r}
 			// Two halves go before the TV's own default route and leave it be.
@@ -222,7 +219,7 @@ func readDNS() {
 	}
 }
 
-// ask opens a connection to the first DNS server that takes one.
+// dial opens a connection to one of the DNS servers, after the first skip.
 func (u *upstream) dial(ctx context.Context, network string, skip int) (net.Conn, error) {
 	if skip >= len(u.servers) {
 		return nil, errors.New("no DNS server")

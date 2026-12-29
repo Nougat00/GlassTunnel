@@ -43,11 +43,9 @@ func TestParse(t *testing.T) {
 	same(t, p.Addresses, []string{"10.8.0.2", "fd00::2"})
 	same(t, p.DNS, []string{"10.8.0.1"})
 	same(t, p.Routes, []string{"0.0.0.0/0", "::/0"})
-	same(t, p.AWG, false)
 	same(t, p.Device, "private_key="+strings.Repeat("61", 32)+"\n")
 	same(t, p.Peers, []Peer{{Key: strings.Repeat("62", 32), Lines: "allowed_ip=0.0.0.0/0\nallowed_ip=::/0\n", Host: "vpn.example", Port: "51820"}})
 	p = must(t, strings.Replace(full, "[Peer]", "Jc = 3\nH1 = 5-9\nRandomTrailers = on\n[Peer]", 1))
-	same(t, p.AWG, true)
 	same(t, strings.HasSuffix(p.Device, "\njc=3\nh1=5-9\nrandom_trailers=1\n"), true)
 }
 func TestWide(t *testing.T) {
