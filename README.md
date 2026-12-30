@@ -16,7 +16,9 @@ It works on its own, and together with [Glasshouse](https://github.com/rorygalla
 
 ## Install
 
-Download the `.ipk` from the [latest release](https://github.com/Nougat00/GlassTunnel/releases/latest) and install it on the TV: with Glasshouse, on its **Apps** tab, or from a computer with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop).
+Download the `.ipk` from the [latest release](https://github.com/Nougat00/GlassTunnel-VPN/releases/latest) and install it on the TV: with Glasshouse, on its **Apps** tab, or from a computer with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop). Then open it once, so that its service gets root access.
+
+To update, install the newer `.ipk` over the old one in the same way and open GlassTunnel VPN once: an update takes the root access away. Profiles and choices stay.
 
 ## Add a profile
 
@@ -50,12 +52,51 @@ An app that opens `http://192.168.50.10:8096` is sent through the first VPN, and
 - The VPN server has to let you reach that address: it must be within the file's `AllowedIPs`.
 - An app such as Netflix is not sent through a profile with addresses filled in, even if you give it that profile. It needs one that is left empty.
 
-**Connected** means the VPN server has answered. **Waiting for the VPN server** means it has not, yet; a profile without `PersistentKeepalive` may show it until something uses the VPN.
+## Use a VPN
+
+A profile with addresses filled in needs nothing more: it is on. One for all traffic you give to apps, or connect for the whole TV.
+
+### For chosen apps, in Glasshouse
+
+1. In a browser, open Glasshouse's **Apps** tab and find **Network → VPN for apps**. On the TV, open **Apps → VPN for apps** in Glasshouse.
+2. Choose an app and the profile it uses.
+3. **All other apps** is for everything you did not choose a profile for. Leave it without one to keep the usual connection there.
+
+The VPN changes with the app on screen. Opened from Glasshouse Home, an app also waits a moment, up to 1.5 seconds, for its VPN's server to answer. Without Glasshouse, `assign` does the same: see [For other programs](#for-other-programs).
+
+### For the whole TV, in GlassTunnel VPN
+
+Choose a profile in the list, then:
+
+- **Connect** or **Disconnect**. Connecting one for all traffic is the same as choosing it for **All other apps**. Apps with a profile of their own keep that.
+- **Only these addresses** changes what goes through it.
+- **Delete**, pressed twice, removes the profile and its keys from the TV.
+
+### An example
+
+Netflix should look as if it were in another home, and one app should reach Jellyfin servers in three:
+
+| Profile | **Only these addresses** | Given to |
+| :-- | :-- | :-- |
+| First home | empty | Netflix and the Jellyfin app |
+| Second home | `192.168.60.0/24` | nothing, it is always on |
+| Third home | `192.168.70.10` | nothing, it is always on |
+
+Netflix goes out through the first home. The Jellyfin app reaches the servers in all three: the most exact address wins, and what fits neither of the other two goes to the first home. YouTube, with no profile, keeps the TV's usual connection.
+
+### What the states mean
+
+| State | Meaning |
+| :-- | :-- |
+| **Connected** | In use, and the VPN server has answered |
+| **Waiting for the VPN server** | The server has not answered yet, or no longer does. A profile without `PersistentKeepalive` may show it until something uses the VPN |
+| **Ready** | The server has answered, and the VPN waits for an app that has it |
+| **Off** | Disconnected, or no app has it |
 
 ## Good to know
 
 - With addresses filled in, the profile's DNS servers are not used, so give apps your server's address as a number.
-- At its first start, GlassTunnel asks Homebrew Channel to let its service run as root, which setting up a VPN needs. An update takes that away, so open GlassTunnel once after each.
+- At its first start, GlassTunnel asks Homebrew Channel to let its service run as root, which setting up a VPN needs.
 - Scripts in a profile (`PostUp` and the like), `Table`, `SaveConfig` and `FwMark` are refused.
 - Profiles are kept in `/var/lib/webosbrew/glasstunnel/profiles`, readable by root only. Profiles of Koster, which GlassTunnel grew out of, are copied at the first start and left where they are.
 - What you connect or disconnect stays so after a restart. Disconnecting puts the routes and DNS back, and so does standby until the TV wakes.
@@ -70,6 +111,17 @@ A TV has one table of routes, and LG's web apps share one network process, so tr
 - Of profiles for everything, one at a time takes the TV's traffic: that of the app in front, or else the one connected in GlassTunnel. An app in the background that opens a new connection uses it too. It stays for five minutes on a Home screen, and goes at once when another app opens.
 - Connections stay on the VPN they were opened on, even where two providers gave you the same address. One that no longer has a VPN is ended at once, so the app opens it again the new way.
 - Names are looked up with the DNS servers of the VPN that takes the traffic. If it has no IPv6, neither has the TV meanwhile, so nothing goes around it.
+
+## What it takes from the TV
+
+Measured on the OLED65C31LA, with three VPNs connected at once:
+
+| | Processor, of all four cores | Memory |
+| :-- | :-- | :-- |
+| Nothing going through them | about 0.03% | 20 MB of 2 GB |
+| A download at 36 to 52 Mbit/s | about 9 to 13% | 20 MB |
+
+The load follows the traffic, not the number of VPNs. In that download the processor had room to spare, so the connection at the other end is likely what set the speed: a film from a home server can only come as fast as that home can upload. In standby the tunnels are taken down.
 
 ## Languages
 

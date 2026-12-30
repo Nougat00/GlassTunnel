@@ -24,7 +24,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 GO = "go1.26.12"
-SOURCE = "https://github.com/Nougat00/GlassTunnel"
+SOURCE = "https://github.com/Nougat00/GlassTunnel-VPN"
 ENGINE = "github.com/amnezia-vpn/amneziawg-go/v3"
 # The engine's one change: it keeps packets without a limit, for which a TV has
 # too little memory. Each version of it has to have the line as it is here.
