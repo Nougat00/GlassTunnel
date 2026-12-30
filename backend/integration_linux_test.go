@@ -284,19 +284,30 @@ func way(t testing.TB) string {
 func name() string {
 	last := "no server"
 	for _, l := range strings.Split(read(resolvConf), "\n") {
-		server := strings.TrimPrefix(l, "nameserver ")
-		r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, server+":53")
-		}}
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		a, e := r.LookupIP(ctx, "ip4", "video.example")
-		cancel()
-		if e == nil {
-			return string(a[0].To4()[3:])
+		var found string
+		if found, last = lookAt(strings.TrimPrefix(l, "nameserver ")); found != "" {
+			return found
 		}
-		last = e.Error()
 	}
 	return last
+}
+func nameAt(server string) string {
+	found, why := lookAt(server)
+	return found + why
+}
+
+// lookAt asks one server for a name: who answered, or what went wrong.
+func lookAt(server string) (found, why string) {
+	r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server+":53")
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	a, e := r.LookupIP(ctx, "ip4", "video.example")
+	if e != nil {
+		return "", e.Error()
+	}
+	return string(a[0].To4()[3:]), ""
 }
 func expect(t testing.TB, what, want string) {
 	t.Helper()
@@ -423,9 +434,8 @@ func TestController(t *testing.T) {
 	// One for a home network beside one for everything.
 	fine(t, "assign", "app.a", "")
 	time.Sleep(50 * time.Millisecond)
+	show(t, "app.other")
 	fine(t, "networks", "L", "192.168.50.0/24, 192.168.41.9")
-	fine(t, "assign", "app.l", "L")
-	bring(t, "app.l")
 	expect(t, "only a home network", "R")
 	home := func(what string) {
 		t.Helper()
@@ -434,17 +444,71 @@ func TestController(t *testing.T) {
 			t.Fatal(what, ": the home network is out of reach: ", e)
 		}
 	}
-	home("in front")
+	home("for an app with no profile")
 	bring(t, "app.b")
 	expect(t, "B beside a home network", "B")
-	home("left")
+	home("beside B")
+	show(t, "app.other")
 	if r := run1(t, "", "networks", "L", "192.168.41.0/24"); r["arg"] != "192.168.41.0/24" || !strings.HasPrefix(r["key"].(string), "The TV's own network") {
 		t.Fatal("the TV's own network: ", r)
 	}
 	if r, _ := ask(request{Do: "networks", ID: "L", Value: "192.168.41.0/24", Lang: "de"}); !strings.Contains(r["error"].(string), "192.168.41.0/24") || strings.HasPrefix(r["error"].(string), "The TV") {
 		t.Fatal("in German: ", r)
 	}
-	fine(t, "assign", "app.l", "")
+	fine(t, "assign", "app.b", "")
+
+	// Two for some addresses each, at once and with nothing chosen. B is added
+	// again, limited to one address; its server names itself there.
+	time.Sleep(50 * time.Millisecond)
+	fine(t, "networks", "L", web)
+	if r := run1(t, conf("B", "0.0.0.0/0"), "add", "Two", "10.2.0.1"); r["error"] != nil {
+		t.Fatal(r)
+	}
+	two := ""
+	for _, p := range fine(t)["profiles"].([]interface{}) {
+		if p := p.(map[string]interface{}); p["name"] == "Two" {
+			two = p["id"].(string)
+			if p["always"] != true || p["used"] != true {
+				t.Fatal("not used by itself: ", p)
+			}
+		}
+	}
+	both := func(what, first, second string) {
+		t.Helper()
+		if w, n := way(t), nameAt("10.2.0.1"); w != first || n != second {
+			t.Fatalf("%s: %s and %s, not %s and %s", what, w, n, first, second)
+		}
+	}
+	both("two at once", "A", "B")
+	if n := name(); n != "R" {
+		t.Fatal("names by ", n)
+	}
+	if read(bootFile) != strings.TrimSpace(bootScript) {
+		t.Fatal("not started with the TV for these alone")
+	}
+	say(t, powerFile, `{"state": "Active Standby", "returnValue": true}`)
+	time.Sleep(1200 * time.Millisecond)
+	if _, e := net.InterfaceByName(iface + "0"); e == nil {
+		t.Fatal("up in standby")
+	}
+	say(t, powerFile, `{"state": "Active", "returnValue": true}`)
+	time.Sleep(1200 * time.Millisecond)
+	both("awake", "A", "B")
+	// One is disconnected by hand, stays so in a new controller, and comes back.
+	fine(t, "disconnect", "L")
+	expect(t, "disconnected", "R")
+	syscall.Kill(controller(t), syscall.SIGTERM)
+	time.Sleep(500 * time.Millisecond)
+	fine(t)
+	both("the other alone", "R", "B")
+	fine(t, "connect", "L")
+	both("both again", "A", "B")
+	fine(t, "disconnect", "L")
+	fine(t, "delete", two)
+	if _, e := net.InterfaceByName(iface + "0"); e == nil {
+		t.Fatal("left up")
+	}
+	fine(t, "assign", "app.b", "B")
 
 	// The one for everything else, under the apps' own.
 	// L has A's keys, and a server takes no second greeting under one key within 20 ms.

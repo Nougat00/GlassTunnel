@@ -1,5 +1,5 @@
 name: Something doesn't work
-description: A problem with GlassTunnel on your TV
+description: A problem with GlassTunnel VPN on your TV
 labels: [bug]
 body:
   - type: markdown
@@ -15,7 +15,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: GlassTunnel version, and Glasshouse's if you use it
+      label: GlassTunnel VPN version, and Glasshouse's if you use it
     validations:
       required: true
   - type: textarea

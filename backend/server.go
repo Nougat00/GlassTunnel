@@ -71,7 +71,7 @@ func serve() error {
 	}()
 	c.choices = readChoices()
 	// The boot script goes with an uninstalled app, the choices stay.
-	if c.choices.any() {
+	if c.wanted() {
 		c.keep()
 	}
 	c.Lock()
@@ -95,9 +95,10 @@ func serve() error {
 	<-end
 	c.Lock()
 	l.Close()
-	again := c.choices.any()
-	c.choices = choices{}
-	c.follow()
+	again := c.wanted()
+	if c.deaf != nil {
+		c.deaf()
+	}
 	c.apps = need{}
 	c.settle()
 	sweep()
@@ -194,7 +195,10 @@ func (c *control) tend(end chan os.Signal) {
 		} else {
 			missing = 0
 		}
-		if missing > 2 || idle && (!c.choices.any() && len(c.tunnels) == 0 || c.updated && len(c.used) == 0) {
+		// A new version takes over between two uses. A profile for some networks
+		// is always in use: with that one, when nothing much goes through it.
+		free := len(c.used) == 0 || quiet && c.apps.Front == "" && c.apps.Rest == ""
+		if missing > 2 || idle && (c.updated && free || len(c.tunnels) == 0 && !c.wanted()) {
 			select {
 			case end <- syscall.SIGTERM:
 			default:

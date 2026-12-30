@@ -29,9 +29,11 @@ type entry struct {
 	// Used is whether traffic is sent to it.
 	Used bool `json:"used"`
 	// Wide is whether it takes the TV's other traffic too, not only its networks.
-	Wide bool  `json:"wide"`
-	Down int64 `json:"down"`
-	Up   int64 `json:"up"`
+	Wide bool `json:"wide"`
+	// Always is whether it is used all the time, for its networks.
+	Always bool  `json:"always"`
+	Down   int64 `json:"down"`
+	Up     int64 `json:"up"`
 	// Problem is why it is not up, as error and key are.
 	Problem string `json:"problem,omitempty"`
 }
@@ -108,6 +110,12 @@ func load(id string) (profile.Settings, error) {
 		return p, e
 	}
 	return p, p.Limit(networks, localNetworks())
+}
+
+// narrow says whether a profile is good and for only some networks.
+func narrow(id string) bool {
+	p, e := load(id)
+	return e == nil && !p.Wide()
 }
 
 // title is a name fit to show: one line, not too long.

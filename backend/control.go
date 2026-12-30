@@ -206,6 +206,7 @@ func (c *control) status(say voice) (result, error) {
 			p.Problem = say.why(e)
 		} else {
 			p.Wide = set.Wide()
+			p.Always = !p.Wide && !slices.Contains(c.choices.Off, p.ID)
 		}
 		if e := c.problem[p.ID]; e != nil {
 			p.Problem = say.why(e)
@@ -270,9 +271,16 @@ func (c *control) change(q request) error {
 	case "prepare":
 		return c.prepare(q.App)
 	case "disconnect":
+		if idOK.MatchString(q.ID) && narrow(q.ID) {
+			return c.turn(q.ID, false)
+		}
 		return c.assign("", "")
 	case "add":
-		return add(q.Name, q.Conf, q.Value)
+		e := add(q.Name, q.Conf, q.Value)
+		if e == nil {
+			c.again()
+		}
+		return e
 	case "upload":
 		return c.openPage()
 	case "close-upload":
@@ -299,6 +307,9 @@ func (c *control) change(q request) error {
 				return e
 			}
 		}
+		if narrow(q.ID) {
+			return c.turn(q.ID, true)
+		}
 		before := c.choices.Rest
 		e := c.assign("", q.ID)
 		if e != nil && c.get(q.ID) == nil {
@@ -324,10 +335,10 @@ func (c *control) limit(id, networks string) error {
 	}
 	if c.get(id) != nil {
 		c.without(id)
-		return c.want()
 	}
 	delete(c.problem, id)
-	return nil
+	c.again()
+	return c.problem[id]
 }
 
 // remove deletes a profile, and takes it out of the choices.
@@ -365,7 +376,16 @@ func (c *control) without(id string) {
 // one before it.
 func (c *control) openPage() error {
 	c.closePage()
-	p, e := openUpload(add, func(key string) {
+	keep := func(name, conf, networks string) error {
+		e := add(name, conf, networks)
+		if e == nil {
+			c.Lock()
+			defer c.Unlock()
+			c.again()
+		}
+		return e
+	}
+	p, e := openUpload(keep, func(key string) {
 		c.Lock()
 		defer c.Unlock()
 		c.taken = key

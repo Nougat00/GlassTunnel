@@ -1,4 +1,4 @@
-# Contributing to GlassTunnel
+# Contributing to GlassTunnel VPN
 
 Bug reports, fixes and translations are welcome. For a larger change, open an issue first, so we can agree on it before you spend time on it.
 

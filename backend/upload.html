@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <title>GlassTunnel</title>
+  <title>GlassTunnel VPN</title>
   <!-- The look of Glasshouse's sign-in page. -->
   <style>
     *{box-sizing:border-box;margin:0;padding:0}
@@ -25,7 +25,7 @@
   </style>
 </head>
 <body>
-  <svg class="mark" viewBox="124 104 264 302" role="img" aria-label="GlassTunnel"><path d="M154 376V214L256 134L358 214V376M219 376V293a37 37 0 0 1 74 0V376" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <svg class="mark" viewBox="124 104 264 302" role="img" aria-label="GlassTunnel VPN"><path d="M154 376V214L256 134L358 214V376M219 376V293a37 37 0 0 1 74 0V376" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <h1>{{call .T "Add a VPN profile"}}</h1>
   {{- range .Errors}}
   <p class="bad" role="alert">{{.}}</p>
@@ -37,9 +37,9 @@
   <form method="post" enctype="multipart/form-data">
     <label for="f">{{call .T "Choose WireGuard or AmneziaWG .conf files."}}</label>
     <input id="f" type="file" name="profile" accept=".conf" multiple required>
-    <label for="n">{{call .T "Only these networks"}}</label>
+    <label for="n">{{call .T "Only these addresses"}}</label>
     <input id="n" type="text" name="networks" value="{{.Networks}}" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <small>{{call .T "Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile."}}</small>
+    <small>{{call .T "Enter your server's address, such as 192.168.50.10, or its whole network, such as 192.168.50.0/24. Only connections to it then use this VPN, in every app, and several such VPNs work at once. The rest of the TV's traffic does not change. If left empty, the VPN takes all the traffic its file allows."}}</small>
     <button>{{call .T "Upload"}}</button>
   </form>
   {{- end}}

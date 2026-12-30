@@ -21,7 +21,7 @@ func (f Fail) Error() string { return strings.Replace(f.Key, "{0}", f.Arg, 1) }
 const (
 	Invalid     = "The configuration file is not valid: {0}"
 	Incomplete  = "The profile needs a private key, an address, a peer's public key and AllowedIPs."
-	Unsupported = "GlassTunnel does not support {0} in a profile. Remove that line and add the file again."
+	Unsupported = "GlassTunnel VPN does not support {0} in a profile. Remove that line and add the file again."
 	NotNetwork  = "{0} is not a network address."
 	OutOfReach  = "This profile's VPN does not reach {0}."
 	SameNetwork = "The TV's own network overlaps {0}. Enter the server's own address instead."

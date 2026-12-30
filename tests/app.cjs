@@ -7,7 +7,7 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const dom = new JSDOM(file('index.html'), { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window, d = w.document, $ = id => d.getElementById(id);
-  const tv = { profiles: [{ id: 'a', name: 'First', networks: [], wide: true, state: 'off' }, { id: 'b', name: '<b>Second', networks: ['10.0.0.0/8'], used: true, state: 'connected' }], active: '', answered: false, uploaded: '' };
+  const tv = { profiles: [{ id: 'a', name: 'First', networks: [], wide: true, state: 'off' }, { id: 'b', name: '<b>Second', networks: ['10.0.0.0/8'], used: true, always: true, state: 'connected' }], active: '', answered: false, uploaded: '' };
   let left = false, fail = null, root = false;
   const sent = [];
   Object.defineProperty(w.navigator, 'language', { value: 'pl-PL' });
@@ -19,13 +19,14 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
         root = true;
         return this.onservicecallback('{"returnValue":true}');
       }
-      if (!root) return this.onservicecallback(JSON.stringify({ returnValue: true, error: 'x', key: 'Turn on root access in Homebrew Channel, then open GlassTunnel again.' }));
+      if (!root) return this.onservicecallback(JSON.stringify({ returnValue: true, error: 'x', key: 'Turn on root access in Homebrew Channel, then open GlassTunnel VPN again.' }));
       const action = url.replace('luna://io.github.nougat00.glasstunnel.service/', ''), p = JSON.parse(raw);
       let r = tv;
       if (action !== 'status') { sent.push([action, p.id, p.networks]); r = fail || {}; }
       if (!fail) {
-        if (action === 'connect') tv.active = p.id;
-        if (action === 'disconnect') tv.active = '';
+        const one = tv.profiles.find(x => x.id === p.id);
+        if (action === 'connect') { if (one.wide) tv.active = p.id; else one.always = one.used = true; }
+        if (action === 'disconnect') { if (one.wide) tv.active = ''; else one.always = one.used = false; }
         if (action === 'delete') tv.profiles = tv.profiles.filter(x => x.id !== p.id);
         if (action === 'networks') tv.profiles.find(x => x.id === p.id).networks = [p.networks];
         if (action === 'upload') r = { url: 'http://192.0.2.1:1000/demo/', session: 'demo' };
@@ -52,16 +53,21 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   assert.equal(row('p:a'), 'FirstWył.');
   assert.equal(row('p:b'), '<b>SecondPołączono', 'connected for an app');
   key(DOWN); on('p:b');
-  assert.equal($('hint-body').textContent, 'Tylko 10.0.0.0/8');
+  assert.equal($('hint-body').textContent, 'Tylko 10.0.0.0/8. Włączony dla każdej aplikacji, razem z innymi VPN.');
 
   // One profile: connect, and back out again.
-  key(OK); on('connect'); assert.equal(act(), 'Połącz');
-  key(OK); assert.equal(tv.active, 'b'); on('connect'); assert.equal(act(), 'Rozłącz');
-  assert.ok($('status').textContent.startsWith('Oczekiwanie na serwer VPN'));
+  key(UP); on('p:a'); key(OK); on('connect'); assert.equal(act(), 'Połącz');
+  key(OK); assert.equal(tv.active, 'a'); on('connect'); assert.equal(act(), 'Rozłącz');
+  assert.equal($('status').textContent, 'Oczekiwanie na serwer VPN · First, <b>Second', 'one waits, the other is up');
   tv.answered = true;
-  await until(() => $('status').textContent === 'Połączono · <b>Second');
+  await until(() => $('status').textContent === 'Połączono · First, <b>Second');
   key(OK); assert.equal(tv.active, '');
-  key(UP); on('back'); key(OK); on('p:b');
+  key(UP); on('back'); key(OK); on('p:a'); key(DOWN);
+  // One for some addresses is on by itself, and can be turned off.
+  key(OK); on('connect'); assert.equal(act(), 'Rozłącz');
+  key(OK); assert.equal(act(), 'Połącz'); assert.deepEqual(sent.at(-1).slice(0, 2), ['disconnect', 'b']);
+  key(OK); assert.equal(act(), 'Rozłącz'); assert.ok(tv.profiles[1].always);
+  key(UP); key(OK); on('p:b');
   key(OK); on('connect'); key(LEFT); on('p:b'); key(LEFT); on('p:b'); assert.ok(!left);
 
   tv.profiles[1].used = false; tv.profiles[1].state = 'ready';
@@ -78,7 +84,7 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
   fail = null; $('typed').value = '192.168.50.0/24'; key(OK);
   on('networks');
   assert.deepEqual(sent.at(-1), ['networks', 'b', '192.168.50.0/24']);
-  assert.equal(row('networks'), 'Sieci192.168.50.0/24');
+  assert.equal(row('networks'), 'Tylko te adresy192.168.50.0/24');
 
   // Deleting takes two presses.
   key(DOWN); on('delete'); key(OK); on('delete');

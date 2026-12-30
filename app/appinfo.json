@@ -1,10 +1,10 @@
 {
   "id": "io.github.nougat00.glasstunnel",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "vendor": "Nougat00",
   "type": "web",
   "main": "index.html",
-  "title": "GlassTunnel",
+  "title": "GlassTunnel VPN",
   "appDescription": "VPN for rooted LG TVs, with WireGuard and AmneziaWG profiles",
   "icon": "assets/icon.png",
   "largeIcon": "assets/largeIcon.png",

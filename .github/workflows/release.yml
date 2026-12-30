@@ -23,4 +23,4 @@ jobs:
           path: dist
       - name: The tag is the app's version
         run: test "$GITHUB_REF_NAME" = "v$(jq -r .version app/appinfo.json)"
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "GlassTunnel ${GITHUB_REF_NAME#v}"
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --generate-notes --title "GlassTunnel VPN ${GITHUB_REF_NAME#v}"

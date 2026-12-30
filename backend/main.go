@@ -27,7 +27,7 @@ const run = "/var/run/glasstunnel"
 
 // The messages of the controller itself; those about a profile are in profile/.
 const (
-	noRoot     = "Turn on root access in Homebrew Channel, then open GlassTunnel again."
+	noRoot     = "Turn on root access in Homebrew Channel, then open GlassTunnel VPN again."
 	notFound   = "Profile not found."
 	noTun      = "This TV's software has no TUN device, which a VPN needs."
 	notStarted = "The VPN could not start."

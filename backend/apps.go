@@ -21,6 +21,8 @@ import (
 // nothing, so an app coming to the front is only a change of routes. On the way
 // through a Home screen the last app's stays for a while, so going back to it
 // breaks nothing off. Another app's own takes over at once.
+//
+// A profile for only some networks needs no app: see always.
 
 const appsFile = state + "/apps.json"
 const lunaSend = "/usr/bin/luna-send"
@@ -32,7 +34,7 @@ const after = 5 * time.Minute
 const bootDir = "/var/lib/webosbrew/init.d"
 const bootFile = bootDir + "/70-glasstunnel"
 const bootScript = `#!/bin/sh
-# GlassTunnel: the VPNs chosen for apps. Here only while there are any.
+# GlassTunnel VPN: the VPNs in use. Here only while there are any.
 R=/media/developer/apps/usr/palm/services/io.github.nougat00.glasstunnel.service/runtime/glasstunnel
 if [ -x "$R" ]; then "$R" status >/dev/null 2>&1 & else rm -f "$0"; fi
 `
@@ -45,6 +47,8 @@ type choices struct {
 	Apps map[string]string `json:"apps"`
 	// The profile for everything else, connected in GlassTunnel or in Glasshouse.
 	Rest string `json:"rest"`
+	// Profiles for some networks that were disconnected by hand.
+	Off []string `json:"off,omitempty"`
 }
 
 func readChoices() choices {
@@ -59,9 +63,58 @@ func readChoices() choices {
 	if !idOK.MatchString(c.Rest) {
 		c.Rest = ""
 	}
+	c.Off = slices.DeleteFunc(c.Off, func(id string) bool { return !idOK.MatchString(id) })
 	return c
 }
-func (c choices) any() bool { return c.Rest != "" || len(c.Apps) > 0 }
+
+// always is the profiles for only some networks. They are used all the time,
+// whichever app is in front: each has addresses of its own, so any number of
+// them work at once, and an app may have a server behind every one.
+func (c *control) always() (ids []string) {
+	ps, _ := list()
+	for _, p := range ps {
+		if !slices.Contains(c.choices.Off, p.ID) && narrow(p.ID) {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
+}
+
+// wanted says whether there is anything to run for.
+func (c *control) wanted() bool {
+	return c.choices.Rest != "" || len(c.choices.Apps) > 0 || len(c.always()) > 0
+}
+
+// again follows a change of the profiles themselves.
+func (c *control) again() error {
+	if e := c.keep(); e != nil {
+		return e
+	}
+	c.follow()
+	return c.want()
+}
+
+// turn connects or disconnects a profile for some networks.
+func (c *control) turn(id string, on bool) error {
+	before := c.choices
+	c.choices.Off = slices.DeleteFunc(slices.Clone(before.Off), func(x string) bool { return x == id })
+	if !on {
+		c.choices.Off = append(c.choices.Off, id)
+		if before.Rest == id {
+			c.choices.Rest = ""
+		}
+	}
+	if e := c.keep(); e != nil {
+		c.choices = before
+		return e
+	}
+	c.follow()
+	c.want()
+	if on {
+		return c.problem[id]
+	}
+	return nil
+}
 
 // keep writes the choices down, and has the TV start GlassTunnel with itself
 // for as long as there are any.
@@ -70,7 +123,7 @@ func (c *control) keep() error {
 	if e := save(appsFile, data); e != nil {
 		return e
 	}
-	if !c.choices.any() {
+	if !c.wanted() {
 		os.Remove(bootFile)
 	} else if _, e := os.Stat(bootDir); e == nil && read(bootFile) != strings.TrimSpace(bootScript) {
 		if e = save(bootFile, []byte(bootScript)); e != nil {
@@ -132,6 +185,7 @@ func (c *control) want() error {
 		}
 	}
 	slices.Sort(c.apps.Use)
+	c.apps.Use = append(c.apps.Use, c.always()...)
 	if c.front.next != nil {
 		c.front.next.Stop()
 	}
@@ -222,6 +276,7 @@ func (c *control) forget(id string) error {
 	if c.choices.Rest == id {
 		c.choices.Rest = ""
 	}
+	c.choices.Off = slices.DeleteFunc(c.choices.Off, func(x string) bool { return x == id })
 	e := c.keep()
 	c.follow()
 	return e
@@ -231,9 +286,9 @@ func (c *control) forget(id string) error {
 // one: music may be playing.
 var off = []string{"alwaysready", "activestandby", "standby", "suspend", "preparesuspend", "requestpoweroff", "poweroff", "off"}
 
-// follow listens to the TV while there is something chosen.
+// follow listens to the TV while there is something to run for.
 func (c *control) follow() {
-	if !c.choices.any() {
+	if !c.wanted() {
 		if c.deaf != nil {
 			c.deaf()
 			c.deaf = nil

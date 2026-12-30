@@ -6,8 +6,8 @@
   // Homebrew Channel's own way to let an app's service run as root.
   var HOMEBREW = 'luna://org.webosbrew.hbchannel.service/exec';
   var ELEVATE = '/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/elevate-service ' + NAME;
-  var NO_ROOT = 'Turn on root access in Homebrew Channel, then open GlassTunnel again.';
-  var LIMITING = 'Only traffic to these addresses uses the VPN, such as 192.168.50.0/24 for a home network or 192.168.50.10 for one server. Leave it empty to follow the profile.';
+  var NO_ROOT = 'Turn on root access in Homebrew Channel, then open GlassTunnel VPN again.';
+  var LIMITING = 'Enter your server\'s address, such as 192.168.50.10, or its whole network, such as 192.168.50.0/24. Only connections to it then use this VPN, in every app, and several such VPNs work at once. The rest of the TV\'s traffic does not change. If left empty, the VPN takes all the traffic its file allows.';
   // The keys that reach the app; 461 is the remote's Back.
   var BACK = [461, 27], OK = 13, LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40;
   var profiles = [], active = '', answered = false, loaded = false, busy = false, refreshing = false;
@@ -40,7 +40,7 @@
     });
   }
   function call(url, payload, done) {
-    var silent = t('GlassTunnel did not answer. Try again, or restart the TV.');
+    var silent = t('GlassTunnel VPN did not answer. Try again, or restart the TV.');
     if (!window.PalmServiceBridge) { done(silent); return; }
     var bridge = new window.PalmServiceBridge(), finished = false;
     bridges.push(bridge);
@@ -75,12 +75,15 @@
     return p.networks && p.networks.length ? t('Only {0}', p.networks.join(', ')) : p.wide ? t('All traffic') : t('Only the networks in the file');
   }
 
+  // The same in a sentence, with what it means beside other profiles.
+  function about(p) { return reach(p) + '.' + (p.wide ? ' ' + t('Takes all traffic, so only one such VPN is used at a time.') : p.always ? ' ' + t('On for every app, together with your other VPNs.') : ''); }
+
   // The rows of each view. One has a key of its own, by which the selection stays on it.
   function list() {
     var r = [{ head: t('VPN profiles') }];
     profiles.forEach(function (p) {
       var s = state(p);
-      r.push({ key: 'p:' + p.id, label: p.name, value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: t('Press OK to open'),
+      r.push({ key: 'p:' + p.id, label: p.name, value: s[0], cls: s[1], hint: about(p), warn: p.problem, press: t('Press OK to open'),
         act: function () { show('profile', p.id); } });
     });
     r.push({ key: 'add', label: t('Add .conf files'), url: upload.url, press: upload.url ? t('Close') : t('Press OK to open'), act: toggleUpload,
@@ -90,11 +93,11 @@
   }
   function back(to, label) { return { key: 'back', label: '‹ ' + label, press: t('Press OK or Back to return'), act: function () { show(to, chosen); } }; }
   function profile() {
-    var p = find(chosen), on = p.id === active, s = state(p);
+    var p = find(chosen), on = p.always || p.id === active, s = state(p);
     return [back('list', t('VPN profiles')), { head: p.name },
-      { key: 'connect', label: on ? t('Disconnect') : t('Connect'), value: s[0], cls: s[1], hint: reach(p), warn: p.problem, press: on ? t('Disconnect') : t('Connect'),
-        act: function () { change(on ? 'disconnect' : 'connect', { id: on ? '' : p.id }); } },
-      { key: 'networks', label: t('Networks'), value: (p.networks || []).join(', '), press: t('Press OK to change'),
+      { key: 'connect', label: on ? t('Disconnect') : t('Connect'), value: s[0], cls: s[1], hint: about(p), warn: p.problem, press: on ? t('Disconnect') : t('Connect'),
+        act: function () { change(on ? 'disconnect' : 'connect', { id: p.id }); } },
+      { key: 'networks', label: t('Only these addresses'), value: (p.networks || []).join(', '), press: t('Press OK to change'),
         hint: t(LIMITING),
         act: function () { show('networks', p.id); } },
       { key: 'delete', label: t('Delete'), value: confirming ? t('Confirm?') : '', cls: 'warn', press: confirming ? t('Confirm?') : t('Delete'),
@@ -106,8 +109,8 @@
   }
   function networks() {
     var p = find(chosen);
-    return [back('profile', p.name), { head: t('Only these networks') },
-      { key: 'typed', input: (p.networks || []).join(', '), label: t('Networks'),
+    return [back('profile', p.name), { head: t('Only these addresses') },
+      { key: 'typed', input: (p.networks || []).join(', '), label: t('Only these addresses'),
         hint: t(LIMITING) },
       { key: 'save', label: t('Save'), press: t('Save'), act: function () {
         change('networks', { id: p.id, networks: el('typed').value }, function () { show('profile', p.id); });
@@ -137,9 +140,10 @@
     return view === 'list' ? list() : view === 'profile' ? profile() : networks();
   }
   function header() {
-    var on = find(active), up = answered;
-    if (!on) { on = profiles.filter(function (p) { return p.used; })[0]; up = on && on.state === 'connected'; }
-    el('status').textContent = !loaded ? '' : !on ? t('Disconnected') : (up ? t('Connected') : t('Waiting for the VPN server')) + ' · ' + on.name;
+    var on = profiles.filter(function (p) { return p.used || p.id === active; });
+    var up = on.every(function (p) { return p.id === active ? answered : p.state === 'connected'; });
+    el('status').textContent = !loaded ? '' : !on.length ? t('Disconnected') :
+      (up ? t('Connected') : t('Waiting for the VPN server')) + ' · ' + on.map(function (p) { return p.name; }).join(', ');
   }
   function draw(at) {
     rows = build();
